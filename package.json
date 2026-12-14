@@ -1,0 +1,12 @@
+{
+  "name": "am-business-management",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check packages/domain/src/operation.js && node --check packages/sync/src/replica.js"
+  },
+  "engines": { "node": ">=22" }
+}
