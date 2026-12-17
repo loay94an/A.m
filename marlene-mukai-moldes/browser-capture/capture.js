@@ -3,7 +3,7 @@
 const ORIGIN=location.origin, MAX_POSTS=1200, MAX_SITEMAP_FILES=80, sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const status=m=>{let n=document.getElementById('mm-capture-status');if(!n){n=document.createElement('div');n.id='mm-capture-status';Object.assign(n.style,{position:'fixed',zIndex:2147483647,bottom:'12px',left:'12px',right:'12px',padding:'12px',background:'#18212f',color:'#fff',font:'14px sans-serif',borderRadius:'10px'});document.body.append(n)}n.textContent='Marlene: '+m};
 const clean=s=>(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,90)||'arquivo';
-const paid=/assinatura|area de membros|membros|conteudo exclusivo|somente para assinantes|somente assinantes|acesso restrito|entre na area de membros/i;
+const paid=/somente\\s+(para\\s+)?assinantes|conte[uú]do\\s+exclusivo|[áa]rea\\s+de\\s+membros|entrou\\s+(este\\s+m[eê]s\\s+)?na\\s+assinatura|acesso\\s+restrito|assine\\s+para\\s+acessar/i;
 const files={},assets=new Map(),pages=[],seenPosts=new Set(),seenMaps=new Set();
 const extOf=u=>{const p=new URL(u,ORIGIN).pathname;const m=p.match(/\.(jpe?g|png|webp|gif|pdf)$/i);return m?m[0].toLowerCase():''};
 const addAsset=(raw,folder,label)=>{try{const u=new URL(raw,ORIGIN);if(!/^https?:$/.test(u.protocol)||u.origin!==ORIGIN)return;const ext=extOf(u.href);if(!ext)return;const key=u.href.split('#')[0];if(!assets.has(key))assets.set(key,folder+'/'+clean(label||'arquivo')+ext)}catch{}};
