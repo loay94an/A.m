@@ -4,6 +4,7 @@ on:
     branches:
       - marlene-mukai-child-test
       - marlene-mukai-child-test-v3
+      - marlene-mukai-child-test-v4
     paths:
       - .github/workflows/test-child-model-download.yml
       - marlene-mukai-moldes/scripts/test_child_model_download.py
