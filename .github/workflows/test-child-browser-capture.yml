@@ -1,0 +1,48 @@
+name: Children's pattern browser capture test
+on:
+  push:
+    branches:
+      - marlene-mukai-child-browser-capture
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install playwright pillow reportlab pypdf
+      - name: Install Chromium and Firefox
+        run: python -m playwright install --with-deps chromium firefox
+      - name: Test browser rendering and image-element screenshots
+        run: python marlene-mukai-moldes/scripts/test_child_browser_capture.py
+      - name: Validate diagnostics and archive
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          p=Path("child-browser-capture/browser-report.json")
+          if p.exists():
+              r=json.loads(p.read_text())
+              print(json.dumps(r.get("summary",{}),ensure_ascii=False,indent=2))
+          z=Path("marlene-mukai-child-browser-capture.zip")
+          if z.exists():
+              with zipfile.ZipFile(z) as f:
+                  assert f.testzip() is None
+                  print("ZIP entries:", len(f.namelist()))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marlene-mukai-child-browser-capture
+          path: |
+            marlene-mukai-child-browser-capture.zip
+            child-browser-capture/
+          if-no-files-found: warn
+          retention-days: 30
