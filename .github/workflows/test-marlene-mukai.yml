@@ -20,6 +20,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check browser capture JavaScript syntax
+        run: node --check marlene-mukai-moldes/browser-capture/capture.js
       - name: Install dependencies
         run: python -m pip install -r marlene-mukai-moldes/requirements.txt
       - name: Compile Python tools
