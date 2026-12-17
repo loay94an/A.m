@@ -6,6 +6,8 @@ on:
   pull_request:
     branches:
       - marlene-mukai-archive
+    paths:
+      - marlene-mukai-moldes/scripts/test_child_model_download.py
   workflow_dispatch:
 permissions:
   contents: read
