@@ -47,14 +47,14 @@
     if(xml.querySelector("parsererror"))throw Error("Invalid sitemap XML");
     xml.querySelectorAll("loc").forEach(n=>{
      const u=n.textContent.trim();if(!/^https?:/.test(u))return;
-     if(/\\.xml(?:$|\\?)/i.test(u)){if(!seenMaps.has(u))queue.push(u);}
-     else{try{const x=new URL(u);if(x.origin===location.origin&&!/\\/(category|tag|author|page)\\//.test(x.pathname))urls.add(x.href);}catch{}}
+     if(/\.xml(?:$|\?)/i.test(u)){if(!seenMaps.has(u))queue.push(u);}
+     else{try{const x=new URL(u);if(x.origin===location.origin&&!/\/(category|tag|author|page)\//.test(x.pathname))urls.add(x.href);}catch{}}
     });
    }catch(e){audit.push({stage:"sitemap",path,reason:String(e)});}
   }
   if(!urls.size){
    try{const doc=new DOMParser().parseFromString(await(await get(base)).text(),"text/html");
-    doc.querySelectorAll("a[href]").forEach(a=>{const u=new URL(a.href);if(u.origin===location.origin&&!/\\/(category|tag|author|page)\\//.test(u.pathname)&&u.pathname!=="/")urls.add(u.href);});
+    doc.querySelectorAll("a[href]").forEach(a=>{const u=new URL(a.href);if(u.origin===location.origin&&!/\/(category|tag|author|page)\//.test(u.pathname)&&u.pathname!=="/")urls.add(u.href);});
    }catch(e){audit.push({stage:"homepage-links",reason:String(e)});}
   }
  }
