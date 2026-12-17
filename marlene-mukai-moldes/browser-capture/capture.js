@@ -1,68 +1,41 @@
 (async () => {
 'use strict';
-const ORIGIN=location.origin, MAX_POSTS=500, sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ORIGIN=location.origin, MAX_POSTS=1200, MAX_SITEMAP_FILES=80, sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const status=m=>{let n=document.getElementById('mm-capture-status');if(!n){n=document.createElement('div');n.id='mm-capture-status';Object.assign(n.style,{position:'fixed',zIndex:2147483647,bottom:'12px',left:'12px',right:'12px',padding:'12px',background:'#18212f',color:'#fff',font:'14px sans-serif',borderRadius:'10px'});document.body.append(n)}n.textContent='Marlene: '+m};
-const clean=s=>(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'arquivo';
-const paid=/assinatura|area de membros|membros|conteudo exclusivo|somente para assinantes|somente assinantes|acesso restrito/i;
-const zipFiles={},assets=new Map(),pages=[],seen=new Set();
-const addAsset=(raw,folder,label)=>{try{const u=new URL(raw,ORIGIN);if(!/^https?:$/.test(u.protocol)||!(/\.(jpe?g|png|webp|gif|pdf)$/i.test(u.pathname)))return;if(u.origin!==ORIGIN)return;assets.set(u.href,folder+'/'+clean(label||'arquivo')+'.'+u.pathname.split('.').pop().toLowerCase())}catch{}};
+const clean=s=>(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,90)||'arquivo';
+const paid=/assinatura|area de membros|membros|conteudo exclusivo|somente para assinantes|somente assinantes|acesso restrito|entre na area de membros/i;
+const files={},assets=new Map(),pages=[],seenPosts=new Set(),seenMaps=new Set();
+const extOf=u=>{const p=new URL(u,ORIGIN).pathname;const m=p.match(/\.(jpe?g|png|webp|gif|pdf)$/i);return m?m[0].toLowerCase():''};
+const addAsset=(raw,folder,label)=>{try{const u=new URL(raw,ORIGIN);if(!/^https?:$/.test(u.protocol)||u.origin!==ORIGIN)return;const ext=extOf(u.href);if(!ext)return;const key=u.href.split('#')[0];if(!assets.has(key))assets.set(key,folder+'/'+clean(label||'arquivo')+ext)}catch{}};
 const folderFor=s=>{s=(s||'').toLowerCase();if(/vestid/.test(s))return'02-Vestidos';if(/saia/.test(s))return'04-Saias';if(/calca|short|bermuda/.test(s))return'03-Calcas-Shorts';if(/macac|jardineira/.test(s))return'05-Macacoes';if(/casaco|blusa de frio|poncho/.test(s))return'06-Casacos';if(/bebe|body|fralda|enxoval/.test(s))return'07-Bebes';if(/pijama|lingerie|cueca|sutia/.test(s))return'08-Pijamas-Lingerie';if(/chapeu|bolsa|ecobag|acessor/.test(s))return'09-Acessorios';if(/blusa|camisa|regata|camiseta|top/.test(s))return'01-Blusas';return'10-Outros'};
-const htmlDoc=(title,content)=>'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>'+title+'</title><body>'+content+'</body></html>';
-status('verificando API pública e mapa do site…');
+const addImageCandidates=(img,folder,label)=>{const vals=[img.currentSrc,img.getAttribute('data-original'),img.getAttribute('data-lazy-src'),img.getAttribute('data-src'),img.getAttribute('src')];for(const attr of ['srcset','data-srcset']){const v=img.getAttribute(attr);if(v)for(const item of v.split(',')){const u=item.trim().split(/\s+/)[0];if(u)vals.push(u)}}for(const v of vals)if(v)addAsset(v,folder,label)};
+const saveArticle=(doc,url,source)=>{const article=doc.querySelector('article')||doc.querySelector('.entry-content')||doc.body;if(!article)return false;const title=(doc.querySelector('h1.entry-title, article h1, h1')?.textContent||doc.title||'molde').trim();const body=(article.innerText||'').slice(0,50000);if(paid.test(title+' '+body)){pages.push({title,url,skipped:'subscription marker',source});return false}
+const folder=folderFor(title+' '+(doc.body?.innerText||'').slice(0,500));const base=folder+'/'+clean(title)+'-'+String(pages.length+1).padStart(4,'0');
+files['PAGINAS/'+base+'.html']='<!doctype html>\n'+doc.documentElement.outerHTML;
+const imgs=article.querySelectorAll('img, source');let ix=0;imgs.forEach(im=>{ix++;addImageCandidates(im,folder,clean(title)+'-imagem-'+ix)});
+doc.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]').forEach(m=>addAsset(m.content,folder,clean(title)+'-imagem-capa'));
+doc.querySelectorAll('a[href]').forEach((a,i)=>{const href=a.href;if(/\.pdf(?:$|[?#])/i.test(href))addAsset(href,folder,clean(title)+'-pdf-'+(i+1))});
+pages.push({title,url,category:folder,source});return true};
+async function getDoc(url){const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw Error('HTTP '+r.status);return new DOMParser().parseFromString(await r.text(),'text/html')}
+status('consultando API pública do WordPress…');
 let apiOK=false;
-try{
- const root=await fetch(ORIGIN+'/wp-json/wp/v2/',{credentials:'same-origin'});
- if(root.ok){
-  const rootJson=await root.json();const postsEndpoint=rootJson.routes&&rootJson.routes['/wp/v2/posts'];
-  if(postsEndpoint){
-   apiOK=true;let page=1,total=1,count=0;
-   while(page<=total&&count<MAX_POSTS){
-    const r=await fetch(ORIGIN+'/wp-json/wp/v2/posts?per_page=100&page='+page+'&_embed=1&status=publish',{credentials:'same-origin'});
-    if(!r.ok)break;total=Number(r.headers.get('X-WP-TotalPages')||1);const posts=await r.json();if(!Array.isArray(posts)||!posts.length)break;
-    for(const p of posts){
-     const title=(p.title&&p.title.rendered||'molde').replace(/<[^>]+>/g,'');
-     const content=p.content&&p.content.rendered||'',combined=title+' '+(p.excerpt?.rendered||'')+' '+content.replace(/<[^>]+>/g,' ');
-     if(paid.test(combined)){pages.push({title,url:p.link,skipped:'subscription marker'});continue}
-     const cats=(p._embedded?.['wp:term']||[]).flat().map(x=>x.name||'').join(' ');
-     const folder=folderFor(title+' '+cats),base=folder+'/'+clean(title);
-     zipFiles[base+'.html']=htmlDoc(title,content);
-     const d=new DOMParser().parseFromString(content,'text/html');
-     d.querySelectorAll('img').forEach((im,i)=>{const u=im.getAttribute('src')||im.getAttribute('data-src');if(u)addAsset(u,folder,clean(title)+'-imagem-'+(i+1))});
-     d.querySelectorAll('a[href]').forEach((a,i)=>{if(/\.pdf(?:$|[?#])/i.test(a.href))addAsset(a.href,folder,clean(title)+'-pdf-'+(i+1))});
-     pages.push({title,url:p.link,category:folder,source:'WordPress REST'});count++;
-    }
-    status('API pública: '+count+' artigos lidos de até '+MAX_POSTS+'…');page++;await sleep(250);
-   }
-  }
- }
-}catch(e){pages.push({source:'WordPress REST',error:String(e)})}
-if(!apiOK){
- status('API indisponível; usando navegação de páginas públicas…');
- const queue=[location.href,ORIGIN+'/tag/molde-gratuito/',ORIGIN+'/tag/modelagem-gratuita/',ORIGIN+'/category/modelagem/'];
- while(queue.length&&seen.size<80){
-  const url=queue.shift();if(seen.has(url))continue;seen.add(url);
-  try{
-   const r=url===location.href?null:await fetch(url,{credentials:'same-origin'});if(r&&!r.ok){pages.push({url,status:r.status});continue}
-   const doc=url===location.href?document:new DOMParser().parseFromString(await r.text(),'text/html');
-   const body=doc.body?.innerText||'';if(paid.test(body)){pages.push({url,skipped:'subscription marker'});continue}
-   const title=doc.querySelector('h1')?.textContent||doc.title||'catalogo',folder=folderFor(title),base=folder+'/'+clean(title);
-   zipFiles[base+'.html']='<!doctype html>\n'+doc.documentElement.outerHTML;
-   doc.querySelectorAll('img').forEach((im,i)=>{for(const u of [im.currentSrc,im.getAttribute('src'),im.getAttribute('data-src'),im.getAttribute('data-lazy-src')])if(u)addAsset(u,folder,clean(title)+'-img-'+i)});
-   doc.querySelectorAll('a[href]').forEach(a=>{try{const u=new URL(a.href,url);if(u.origin!==ORIGIN)return;if(/\.pdf$/i.test(u.pathname))addAsset(u.href,folder,clean(title)+'-pdf');else if(/tag\/|category\/|page\/\d+/i.test(u.pathname)||/molde|vestido|calca|blusa|saia|macac|regata/i.test(a.textContent))queue.push(u.href)}catch{}});
-   pages.push({url,title,category:folder});
-  }catch(e){pages.push({url,error:String(e)})}
-  status('páginas examinadas: '+seen.size+'; recursos: '+assets.size);await sleep(350);
- }
+try{const root=await fetch(ORIGIN+'/wp-json/wp/v2/',{credentials:'same-origin'});if(root.ok){const j=await root.json();if(j.routes?.['/wp/v2/posts']){apiOK=true;let page=1,total=1,count=0;while(page<=total&&count<MAX_POSTS){const r=await fetch(ORIGIN+'/wp-json/wp/v2/posts?per_page=100&page='+page+'&_embed=1&status=publish',{credentials:'same-origin'});if(!r.ok)throw Error('REST posts HTTP '+r.status);total=Number(r.headers.get('X-WP-TotalPages')||1);const posts=await r.json();if(!Array.isArray(posts)||!posts.length)break;for(const p of posts){const title=(p.title?.rendered||'molde').replace(/<[^>]+>/g,'');const html=p.content?.rendered||'',plain=(p.excerpt?.rendered||'')+' '+html.replace(/<[^>]+>/g,' ');if(paid.test(title+' '+plain)){pages.push({title,url:p.link,skipped:'subscription marker',source:'WordPress REST'});continue}const terms=(p._embedded?.['wp:term']||[]).flat().map(x=>x.name||'').join(' '),folder=folderFor(title+' '+terms),base=folder+'/'+clean(title)+'-'+String(p.id);files['PAGINAS/'+base+'.html']='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>'+title+'</title><body>'+html+'</body></html>';const d=new DOMParser().parseFromString(html,'text/html');let ix=0;d.querySelectorAll('img,source').forEach(im=>{ix++;addImageCandidates(im,folder,clean(title)+'-imagem-'+ix)});d.querySelectorAll('a[href]').forEach((a,i)=>{if(/\.pdf(?:$|[?#])/i.test(a.href))addAsset(a.href,folder,clean(title)+'-pdf-'+(i+1))});const media=p._embedded?.['wp:featuredmedia']?.[0];if(media){const sizes=media.media_details?.sizes||{};const best=sizes.full?.source_url||media.source_url;addAsset(best,folder,clean(title)+'-capa');for(const v of Object.values(sizes))if(v?.source_url)addAsset(v.source_url,folder,clean(title)+'-imagem-'+clean(v.name||'extra'))}pages.push({title,url:p.link,category:folder,source:'WordPress REST'});count++}status('API: '+count+' artigos؛ صور وPDF مرشحة '+assets.size);page++;await sleep(180)}}}}
+catch(e){pages.push({source:'WordPress REST',error:String(e)})}
+if(!apiOK||!pages.some(p=>p.category)){
+status('البحث في خرائط الموقع العامة…');
+const mapQueue=['/wp-sitemap.xml','/sitemap_index.xml','/sitemap.xml','/wp-sitemap-posts-post-1.xml','/wp-sitemap-posts-page-1.xml'].map(x=>new URL(x,ORIGIN).href),postUrls=[];
+while(mapQueue.length&&seenMaps.size<MAX_SITEMAP_FILES){const u=mapQueue.shift();if(seenMaps.has(u))continue;seenMaps.add(u);try{const r=await fetch(u,{credentials:'same-origin'});if(!r.ok)continue;const xml=new DOMParser().parseFromString(await r.text(),'application/xml');const locs=[...xml.querySelectorAll('loc')].map(n=>n.textContent.trim()).filter(Boolean);for(const loc of locs){if(/\.xml(?:$|\?)/i.test(loc)&&/sitemap|wp-sitemap/i.test(loc))mapQueue.push(loc);else if(new URL(loc).origin===ORIGIN)postUrls.push(loc)}}catch(e){pages.push({url:u,error:String(e)})}}
+const unique=[...new Set(postUrls)].filter(u=>!/(\/tag\/|\/category\/|\/author\/|\/page\/\d+)/i.test(new URL(u).pathname)).slice(0,MAX_POSTS);
+for(let i=0;i<unique.length;i++){const u=unique[i];if(seenPosts.has(u))continue;seenPosts.add(u);try{const d=await getDoc(u);saveArticle(d,u,'Sitemap público')}catch(e){pages.push({url:u,error:String(e)})}if(i%5===0)status('صفحات المقالات: '+(i+1)+'/'+unique.length+'؛ ملفات مرشحة '+assets.size);await sleep(160)}
 }
-if(!window.JSZip){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=resolve;s.onerror=reject;document.head.append(s)})}
+if(!pages.some(p=>p.category)){
+status('خرائط الموقع لم تعط مقالات؛ فحص صفحات الفهرسة العامة…');
+const queue=[location.href,ORIGIN+'/indice-com-todo-conteudo-do-site-em-ordem/',ORIGIN+'/category/modelagem/'];while(queue.length&&seenPosts.size<100){const u=queue.shift();if(seenPosts.has(u))continue;seenPosts.add(u);try{const d=u===location.href?document:await getDoc(u);d.querySelectorAll('article a[href],.entry-title a[href],h2 a[href],h3 a[href],.pagination a[href],a.next').forEach(a=>{try{const v=new URL(a.href,u);if(v.origin===ORIGIN&&!seenPosts.has(v.href)&&(/\/page\/\d+|\/20\d\d\/|molde|vestido|calca|blusa|saia|macac/i.test(v.pathname)))queue.push(v.href)}catch{}});if(/\/(20\d\d\/|[^/]+\/?$)/.test(new URL(u).pathname)&&d.querySelector('article'))saveArticle(d,u,'Índice público')}catch(e){pages.push({url:u,error:String(e)})}status('فحص الفهرس: '+seenPosts.size+' صفحة؛ ملفات مرشحة '+assets.size);await sleep(200)}}
+if(!window.JSZip)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=resolve;s.onerror=reject;document.head.append(s)});
 const zip=new JSZip();let ok=0,failed=0;
-for(const [url,path] of assets){
- try{const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw Error('HTTP '+r.status);zip.file(path,await r.blob());ok++}catch(e){failed++}
- status('arquivos baixados: '+ok+'; falhas: '+failed+'; total: '+assets.size);
-}
-for(const [p,c] of Object.entries(zipFiles))zip.file('PAGINAS/'+p,c);
-zip.file('CATALOGO/relatorio.json',JSON.stringify({capturedAt:new Date().toISOString(),source:ORIGIN,method:apiOK?'WordPress REST público':'páginas públicas',pages,assets:[...assets].map(([url,path])=>({url,path})),downloaded:ok,failed},null,2));
-if(!ok){status('nenhum arquivo de imagem/PDF foi baixado. Não foi criado ZIP vazio.');return}
-const blob=await zip.generateAsync({type:'blob'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='marlene-mukai-captura-browser.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-status('concluído: '+ok+' arquivos; '+pages.length+' páginas catalogadas. ZIP salvo.');
+for(const [url,path] of assets){try{const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw Error('HTTP '+r.status);const blob=await r.blob();if(!blob.size)throw Error('empty file');zip.file(path,blob);ok++}catch(e){failed++;pages.push({asset:url,error:String(e)})}status('التنزيل: '+ok+' ناجح، '+failed+' فشل، من '+assets.size);await sleep(80)}
+for(const [p,c] of Object.entries(files))zip.file(p,c);
+zip.file('CATALOGO/relatorio.json',JSON.stringify({capturedAt:new Date().toISOString(),source:ORIGIN,method:apiOK?'WordPress REST público':'Sitemaps/listagens públicas',pages,assets:[...assets].map(([url,path])=>({url,path})),downloaded:ok,failed},null,2));
+if(!ok){status('لم يتم تنزيل أي صورة أو PDF؛ لم أنشئ ZIP فارغاً. راجع تقرير الحالة.');return}
+const blob=await zip.generateAsync({type:'blob'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='marlene-mukai-captura-browser.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);status('انتهى التنزيل: '+ok+' ملف وسائط؛ '+pages.filter(p=>p.category).length+' مقالة مؤهلة. ZIP محفوظ.');
 })().catch(e=>{alert('Marlene capture: '+e);});
