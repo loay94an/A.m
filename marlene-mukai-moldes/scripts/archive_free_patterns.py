@@ -20,7 +20,13 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 BASE = "https://marlenemukaimoldeinfantil.com.br/"
-FREE_ARCHIVE = urljoin(BASE, "tag/modelagem-gratuita/")
+FREE_ARCHIVES = [
+    urljoin(BASE, "tag/modelagem-gratuita/"),
+    urljoin(BASE, "tag/molde-gratuito/"),
+    urljoin(BASE, "tag/tutorial-de-modelagem/"),
+    urljoin(BASE, "tag/modelagem-infantil/"),
+    urljoin(BASE, "category/modelagem/"),
+]
 HOST = urlparse(BASE).netloc
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -77,35 +83,32 @@ def same_site(url: str) -> bool:
 def discover_posts(session: requests.Session, max_posts: int | None) -> list[str]:
     posts: list[str] = []
     seen_pages: set[str] = set()
-    page: str | None = FREE_ARCHIVE
-    while page and page not in seen_pages:
-        seen_pages.add(page)
-        response = request(session, page)
-        if not response:
-            break
-        soup = BeautifulSoup(response.text, "html.parser")
-        cards = soup.select("article, .post, .type-post")
-        anchors = []
-        for card in cards:
-            link = card.select_one("h1 a[href], h2 a[href], h3 a[href], a[rel=bookmark], a.entry-title-link")
-            if link:
-                anchors.append(link)
-        if not anchors:
-            # Theme fallback: the post title links are the main links inside content cards.
-            anchors = soup.select(".entry-title a[href], h2.post-title a[href], h3.post-title a[href]")
-        for anchor in anchors:
-            href = urljoin(page, anchor.get("href", "").split("#")[0])
-            path = urlparse(href).path.rstrip("/")
-            if same_site(href) and path and "/tag/" not in path and "/category/" not in path and "/page/" not in path and href not in posts:
-                posts.append(href)
-                if max_posts and len(posts) >= max_posts:
-                    return posts
-        next_link = soup.select_one("a.next, a.next.page-numbers, a[rel=next], .pagination a.next")
-        if next_link and next_link.get("href"):
-            page = urljoin(page, next_link["href"])
-        else:
-            page = None
-        time.sleep(0.6)
+    for archive in FREE_ARCHIVES:
+        page: str | None = archive
+        while page and page not in seen_pages:
+            seen_pages.add(page)
+            response = request(session, page)
+            if not response:
+                break
+            soup = BeautifulSoup(response.text, "html.parser")
+            cards = soup.select("article, .post, .type-post")
+            anchors = []
+            for card in cards:
+                link = card.select_one("h1 a[href], h2 a[href], h3 a[href], a[rel=bookmark], a.entry-title-link")
+                if link:
+                    anchors.append(link)
+            if not anchors:
+                anchors = soup.select(".entry-title a[href], h2.post-title a[href], h3.post-title a[href]")
+            for anchor in anchors:
+                href = urljoin(page, anchor.get("href", "").split("#")[0])
+                path = urlparse(href).path.rstrip("/")
+                if same_site(href) and path and "/tag/" not in path and "/category/" not in path and "/page/" not in path and href not in posts:
+                    posts.append(href)
+                    if max_posts and len(posts) >= max_posts:
+                        return posts
+            next_link = soup.select_one("a.next, a.next.page-numbers, a[rel=next], .pagination a.next")
+            page = urljoin(page, next_link["href"]) if next_link and next_link.get("href") else None
+            time.sleep(0.6)
     return posts
 
 
@@ -220,9 +223,9 @@ def main() -> int:
     (output / "CATALOGO").mkdir(exist_ok=True)
 
     posts = discover_posts(session, args.max_posts or None)
-    print(f"[INFO] Found {len(posts)} candidate post(s) in {FREE_ARCHIVE}")
+    print(f"[INFO] Found {len(posts)} candidate post(s) across {len(FREE_ARCHIVES)} public archive(s)")
     if not posts:
-        raise RuntimeError("No public posts were retrieved. The site may be blocking this runner (for example HTTP 403); refusing to create an empty archive.")
+        raise RuntimeError("No public posts were retrieved. All configured public archives were unavailable or empty; refusing to create an empty archive.")
     catalog: list[dict] = []
     for index, url in enumerate(posts, 1):
         response = request(session, url)
