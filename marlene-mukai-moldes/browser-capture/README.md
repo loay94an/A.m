@@ -34,3 +34,14 @@ javascript:(()=>{const s=document.createElement('script');s.src='https://raw.git
 - Apenas arquivos de mídia hospedados no mesmo domínio são baixados automaticamente.
 - Um PDF criado posteriormente a partir de imagem é apenas uma referência imprimível. Não se declara escala física 1:1 sem uma medida conhecida e verificação de impressão.
 - A captura depende de executar o favorito no navegador. O GitHub Actions não conseguiu baixar o site diretamente devido a respostas HTTP 403.
+## Objetivo do arquivo (escopo confirmado)
+
+O objetivo principal é **baixar e organizar os desenhos, diagramas e imagens originais dos moldes gratuitos** publicados nas páginas públicas do site. Não é necessário converter cada imagem em um molde PDF em escala 1:1.
+
+Para cada artigo gratuito, preservar quando disponível:
+- imagens do molde em sua melhor resolução publicada (incluindo variantes de `srcset`, lazy-load e imagem destacada);
+- demais imagens explicativas relevantes do artigo;
+- nome do modelo, URL da página e categoria de roupa;
+- PDF original, se houver.
+
+Organizar os arquivos por tipo de roupa e manter um índice que associe cada imagem ao artigo de origem. PDFs de referência derivados de imagens são opcionais e não substituem os desenhos originais.
