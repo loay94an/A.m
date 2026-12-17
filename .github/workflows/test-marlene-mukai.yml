@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  smoke-test:
+  offline-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,18 +24,5 @@ jobs:
         run: python -m pip install -r marlene-mukai-moldes/requirements.txt
       - name: Compile downloader
         run: python -m py_compile marlene-mukai-moldes/scripts/archive_free_patterns.py
-      - name: Download a small sample
-        run: python marlene-mukai-moldes/scripts/archive_free_patterns.py --output sample-output --max-posts 3 --delay 1
-      - name: Verify catalog
-        run: |
-          test -s sample-output/CATALOGO/catalog.json
-          python -c "import json; d=json.load(open('sample-output/CATALOGO/catalog.json')); print('Catalog records:', len(d)); assert len(d) > 0"
-      - name: Package sample ZIP
-        run: |
-          cd sample-output
-          zip -qr ../marlene-mukai-sample.zip .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: marlene-mukai-sample
-          path: marlene-mukai-sample.zip
-          retention-days: 7
+      - name: Run offline tests
+        run: python -m unittest discover -s marlene-mukai-moldes/tests -v
