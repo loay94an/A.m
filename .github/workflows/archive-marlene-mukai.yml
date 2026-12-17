@@ -47,17 +47,23 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Capture article and pattern screenshots in Chromium
         run: python marlene-mukai-moldes/scripts/capture_patterns_screenshots.py
-      - name: Build clean model PDFs (cover + all captured pattern images)
-        run: python marlene-mukai-moldes/scripts/build_model_pdfs.py
-      - name: Package ZIP
+      - name: Verify captured image files
         run: |
-          cd marlene-mukai-moldes/output
-          zip -qr ../marlene-mukai-free-patterns.zip .
-          unzip -t ../marlene-mukai-free-patterns.zip
+          count=$(find marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT -type f | grep -Ei '\.(jpg|jpeg|png|webp|gif)
+
+# Re-run archive with resilient original-image capture and complete image-size coverage.
+ | wc -l)
+          echo "Captured image files: $count"
+          test "$count" -gt 0
       - uses: actions/upload-artifact@v4
         with:
-          name: marlene-mukai-free-patterns
-          path: marlene-mukai-moldes/marlene-mukai-free-patterns.zip
+          name: marlene-mukai-images-only
+          path: |
+            marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT/**/*.jpg
+            marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT/**/*.jpeg
+            marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT/**/*.png
+            marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT/**/*.webp
+            marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT/**/*.gif
           if-no-files-found: error
           retention-days: 30
 
