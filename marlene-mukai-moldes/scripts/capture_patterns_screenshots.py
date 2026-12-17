@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture public article pages and every visible image; never bypass access gates."""
+"""Capture original model and pattern images only; never save article screenshots or bypass access gates."""
 from __future__ import annotations
 import asyncio, json, re
 from pathlib import Path
@@ -56,11 +56,6 @@ async def main():
                     await page.wait_for_timeout(180)
                 await page.evaluate("window.scrollTo(0, 0)")
                 await page.wait_for_timeout(500)
-                try:
-                    await page.screenshot(path=str(folder / "pagina-artigo.png"), full_page=True, timeout=60000)
-                    rec["article_screenshot"] = str((folder / "pagina-artigo.png").relative_to(ROOT))
-                except Exception as exc:
-                    rec["errors"].append("article screenshot: " + str(exc)[:350])
                 imgs = await page.locator("img").evaluate_all("""els => els.map(i => ({
                     src: i.currentSrc || i.src || i.getAttribute('data-src') || i.getAttribute('data-lazy-src') || '',
                     alt: i.alt || '', w: i.naturalWidth || i.width || 0, h: i.naturalHeight || i.height || 0
