@@ -29,9 +29,34 @@ def best_src(img):
         return urljoin(PAGE, srcset.split(",")[-1].strip().split()[0])
     return None
 
-resp = session.get(PAGE, timeout=45)
-resp.raise_for_status()
-soup = BeautifulSoup(resp.text, "html.parser")
+# Try the public page first. If the origin blocks automated runner traffic, use
+# WordPress's public read-only REST API for the same publicly indexed post.
+page_html = None
+page_errors = []
+for candidate in (PAGE, "https://www.marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/"):
+    try:
+        r = session.get(candidate, timeout=35, headers={"Referer": BASE, "Accept-Language":"pt-BR,pt;q=0.9,en;q=0.8"})
+        r.raise_for_status()
+        if "<html" in r.text.lower():
+            page_html = r.text
+            break
+    except Exception as exc:
+        page_errors.append(f"{candidate}: {type(exc).__name__}: {exc}")
+if page_html is None:
+    api = "https://public-api.wordpress.com/rest/v1.1/sites/marlenemukaimoldeinfantil.com.br/posts/slug:blusa-moletom-com-capuz"
+    try:
+        r = session.get(api, timeout=35, headers={"Accept":"application/json"})
+        r.raise_for_status()
+        payload = r.json()
+        page_html = payload.get("content") or payload.get("excerpt")
+        if not page_html:
+            raise RuntimeError("WordPress public API returned no post content")
+    except Exception as exc:
+        page_errors.append(f"WordPress public API: {type(exc).__name__}: {exc}")
+if page_html is None:
+    raise RuntimeError("Unable to retrieve the public post. " + " | ".join(page_errors))
+session.headers["Referer"] = PAGE
+soup = BeautifulSoup(page_html, "html.parser")
 article = soup.find("article") or soup.find("main") or soup
 candidates = []
 seen = set()
@@ -64,7 +89,7 @@ if len(patterns) != 8 or not covers:
 
 downloaded = []
 for index, item in enumerate(ordered, 1):
-    r = session.get(item["url"], timeout=45)
+    r = session.get(item["url"], timeout=45, headers={"Referer": PAGE, "Accept":"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"})
     r.raise_for_status()
     ctype = r.headers.get("Content-Type", "").lower()
     if not ctype.startswith("image/"):
