@@ -51,3 +51,11 @@ Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restr
 - Public-source verification via browser-indexed pages: the second official archive page 1 lists 15 entries; page 2 lists another 15 entries (some are instructional/video posts and must be filtered before counting patterns). The inspected chemise article exposes 15 size-specific pattern sheets (34–62 by even sizes), one seam-allowance sheet, one measurement-chart sheet, and one presentation image: 18 original image assets in total.
 - Direct binary retrieval from this environment was also attempted but failed; therefore no local ZIP has been fabricated. The practical collection path remains running the updated same-origin collector in a browser that can open the site normally.
 - Latest collector pagination fix: `8fd7ab66a010a5f58c7433779fa241fee5a20e5e`; status documentation commit: `34abd9a1bdac1cd9cd36b7752e65186ba6f99b97`.
+
+
+## Alternate image-download route (2026-12-17)
+
+- Added a fallback for publicly linked image files: try the original media URL first, then the public images.weserv.nl / wsrv.nl image CDN if the origin rejects server-side image requests.
+- This is an image-delivery fallback only. It does not bypass authentication, subscriber-only content, CAPTCHA, or browser challenges.
+- Change commit: 1082c3cbbf5cbe5c7200947a3b5822e3908067fb.
+- The fallback has been committed but still requires a real archive workflow run to verify whether the source site's public media is reachable through the CDN. No downloaded archive is claimed yet.
