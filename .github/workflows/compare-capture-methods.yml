@@ -11,6 +11,12 @@ on:
         description: "Distinctive model name/keyword shown on that page"
         required: true
         type: string
+  push:
+    branches:
+      - marlene-mukai-archive
+    paths:
+      - ".github/workflows/compare-capture-methods.yml"
+      - "marlene-mukai-moldes/scripts/compare_capture_methods.py"
 
 permissions:
   contents: read
@@ -32,8 +38,8 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Run both methods on the same model page
         env:
-          TARGET_URL: ${{ inputs.target_url }}
-          MODEL_KEYWORD: ${{ inputs.model_keyword }}
+          TARGET_URL: ${{ github.event.inputs.target_url || 'https://marlenemukai.com.br/roupaokimono/' }}
+          MODEL_KEYWORD: ${{ github.event.inputs.model_keyword || 'Robe, roupão ou kimono Unisex' }}
         run: |
           python marlene-mukai-moldes/scripts/compare_capture_methods.py \
             --url "$TARGET_URL" \
