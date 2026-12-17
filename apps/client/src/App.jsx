@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { IndexedDbAdapter } from "@am/storage";
 import { EncryptedOperationJournal } from "@am/storage/journal";
@@ -45,6 +45,9 @@ export default function App() {
   const [backupFile, setBackupFile] = useState(null);
   const [pairQr, setPairQr] = useState("");
   const [pairImage, setPairImage] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scannedPairing, setScannedPairing] = useState(null);
+  const videoRef = useRef(null);
 
   const operations = vault?.replica.exportOperations() ?? [];
   const inventory = useMemo(() => {
@@ -194,6 +197,32 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (!scanOpen || !vault || !videoRef.current) return;
+    let active = true;
+    let controls = null;
+    import("@zxing/browser").then(({ BrowserQRCodeReader }) => {
+      if (!active) return;
+      const reader = new BrowserQRCodeReader();
+      reader.decodeFromVideoDevice(undefined, videoRef.current, async (result, scanError, nextControls) => {
+        controls = nextControls ?? controls;
+        if (!active || !result) return;
+        active = false;
+        controls?.stop();
+        setScanOpen(false);
+        try {
+          const { acceptPairingQr } = await import("@am/sync/pairing");
+          const accepted = await acceptPairingQr(result.getText(), { deviceId: vault.deviceId });
+          setScannedPairing(accepted);
+          setNotice("تم فحص دعوة الجهاز والتحقق من صلاحيتها. لم يبدأ اتصال الأجهزة أو نقل البيانات بعد.");
+        } catch (e) { setError(e.message); }
+      }).then((nextControls) => { controls = nextControls; }).catch((e) => {
+        if (active) { setError(e.message || "تعذر تشغيل الكاميرا."); setScanOpen(false); }
+      });
+    }).catch((e) => { setError(e.message); setScanOpen(false); });
+    return () => { active = false; controls?.stop(); };
+  }, [scanOpen, vault]);
+
+  useEffect(() => {
     if (!pairQr) return;
     const timer = setTimeout(() => { setPairQr(""); setPairImage(""); }, 90_000);
     return () => clearTimeout(timer);
@@ -321,9 +350,10 @@ export default function App() {
             <article className="panel">
               <h2>الأجهزة الموثوقة</h2><p className="muted">تظهر الأجهزة التي تم تسجيلها بعد تأكيد الاقتران المتبادل.</p>
               <div className="empty">لم تُسجّل أجهزة أخرى بعد.</div>
-              <button className="primary" onClick={createQr}>إنشاء دعوة QR مؤقتة</button>
+              <div className="button-row"><button className="primary" onClick={createQr}>إنشاء دعوة QR مؤقتة</button><button className="secondary" onClick={() => setScanOpen(true)}>مسح رمز جهاز آخر</button></div>
+              {scannedPairing && <div className="alert success">تم التحقق من دعوة الجهاز: {scannedPairing.inviterDeviceId}. تنتهي في {new Date(scannedPairing.expiresAt).toLocaleTimeString("ar-JO")}.</div>}
               {pairImage && <div className="qr-panel"><img src={pairImage} alt="رمز اقتران AM" /><small>صالحة لمدة 90 ثانية. لا تشاركها إلا مع الجهاز المقصود.</small><button className="secondary" onClick={() => { setPairImage(""); setPairQr(""); }}>إغلاق الرمز</button></div>}
-              <p className="tiny muted">تنبيه: عرض الرمز جاهز، لكن إنشاء اتصال WebRTC ومسح الكاميرا وربط الإشارة لم تكتمل بعد.</p>
+              <p className="tiny muted">المتاح الآن: إنشاء الرمز ومسحه والتحقق من الدعوة. إنشاء اتصال WebRTC ونقل العمليات ما زالا قيد الربط.</p>
             </article>
             <article className="panel">
               <h2>حالة المزامنة</h2>
@@ -352,6 +382,7 @@ export default function App() {
           </section>
         )}
       </main>
+      {scanOpen && <div className="modal-backdrop"><div className="scanner-modal"><div className="panel-head"><h3>مسح رمز اقتران AM</h3><button className="icon-button" onClick={() => setScanOpen(false)}>×</button></div><video ref={videoRef} className="scanner-video" muted playsInline /><p className="tiny muted">اسمح للكاميرا بالعمل ووجّهها إلى رمز QR الخاص بالجهاز الآخر.</p></div></div>}
       <nav className="mobile-nav">
         {NAV.filter(([id]) => ["home","sales","inventory","accounting","devices","settings"].includes(id)).map(([id,label,icon]) =>
           <button key={id} className={active === id ? "selected" : ""} onClick={() => setActive(id)}><span>{icon}</span><small>{label.split(" ")[0]}</small></button>
