@@ -1,0 +1,107 @@
+name: Full website offline mirror
+
+on:
+  push:
+    branches:
+      - marlene-mukai-full-site-mirror
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marlene-mukai-full-site-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Prepare tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget zip
+          mkdir -p mirror/site mirror/logs
+
+      - name: Probe public website access
+        id: probe
+        continue-on-error: true
+        run: |
+          set +e
+          curl -L --max-time 45 -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36" \
+            -D mirror/logs/headers.txt -o mirror/logs/homepage-probe.html \
+            -w "HTTP_STATUS=%{http_code}\nFINAL_URL=%{url_effective}\nSIZE=%{size_download}\n" \
+            "https://marlenemukaimoldeinfantil.com.br/" | tee mirror/logs/probe.txt
+          exit 0
+
+      - name: Mirror all same-site public pages and assets
+        id: mirror
+        continue-on-error: true
+        run: |
+          set +e
+          wget \
+            --recursive --level=inf --page-requisites --convert-links \
+            --adjust-extension --backup-converted --no-parent \
+            --domains=marlenemukaimoldeinfantil.com.br,www.marlenemukaimoldeinfantil.com.br \
+            --directory-prefix=mirror/site \
+            --wait=1 --random-wait --timeout=30 --tries=2 \
+            --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36" \
+            --server-response --verbose \
+            "https://marlenemukaimoldeinfantil.com.br/" \
+            2>&1 | tee mirror/logs/wget.log
+          echo "WGET_EXIT=${PIPESTATUS[0]}" | tee -a mirror/logs/wget-exit.txt
+          exit 0
+
+      - name: Validate mirror and create ZIP only when substantive
+        id: validate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, re, json
+          root = Path("mirror/site")
+          files = [p for p in root.rglob("*") if p.is_file()]
+          html = [p for p in files if p.suffix.lower() in {".html", ".htm"}]
+          images = [p for p in files if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".avif"}]
+          styles = [p for p in files if p.suffix.lower() == ".css"]
+          scripts = [p for p in files if p.suffix.lower() == ".js"]
+          pdfs = [p for p in files if p.suffix.lower() == ".pdf"]
+          challenge = []
+          for p in html[:100]:
+              try:
+                  s = p.read_text(errors="ignore")[:30000].lower()
+                  if "just a moment" in s or "cf-chl-" in s or "cloudflare" in s and "checking your browser" in s:
+                      challenge.append(str(p))
+              except Exception:
+                  pass
+          report = {
+              "total_files": len(files), "html_pages": len(html), "images": len(images),
+              "css": len(styles), "javascript": len(scripts), "pdf": len(pdfs),
+              "cloudflare_challenge_pages": len(challenge),
+              "sample_challenge_files": challenge[:10]
+          }
+          Path("mirror/logs/validation.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          # Refuse to label a homepage/challenge-only response as a complete mirror.
+          if len(html) < 2 or (len(images) + len(styles) + len(scripts)) < 2 or len(challenge) >= len(html):
+              raise SystemExit("Mirror validation failed: no substantive multi-page offline website was captured.")
+          with zipfile.ZipFile("marlene-mukai-full-website.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for p in files:
+                  z.write(p, p.relative_to(root))
+          print("ZIP_CREATED=marlene-mukai-full-website.zip")
+          PY
+
+      - name: Upload ZIP and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marlene-mukai-full-website-mirror
+          path: |
+            marlene-mukai-full-website.zip
+            mirror/logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail job when mirror is incomplete
+        if: steps.validate.outcome == 'failure'
+        run: exit 1
