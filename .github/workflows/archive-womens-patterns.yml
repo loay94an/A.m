@@ -5,6 +5,7 @@ on:
     branches: [marlene-mukai-archive]
     paths:
       - "marlene-mukai-moldes/scripts/archive_womens_patterns.py"
+      - "marlene-mukai-moldes/scripts/merge_womens_pdfs.py"
       - ".github/workflows/archive-womens-patterns.yml"
 permissions:
   contents: read
@@ -20,15 +21,17 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install playwright pillow reportlab
+        run: python -m pip install playwright pillow reportlab pypdf
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
       - name: Crawl all women's pattern archive pages
         run: python marlene-mukai-moldes/scripts/archive_womens_patterns.py
-      - name: Upload verified women's archive
+      - name: Merge all models into one ordered PDF
+        run: python marlene-mukai-moldes/scripts/merge_womens_pdfs.py
+      - name: Upload single PDF only
         uses: actions/upload-artifact@v4
         with:
-          name: marlene-mukai-women-patterns
-          path: marlene-mukai-women-patterns.zip
+          name: Marlene-Mukai-Modelos-Femininos-PDF
+          path: Marlene_Mukai_Modelos_Femininos.pdf
           if-no-files-found: error
           retention-days: 30
