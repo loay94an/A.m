@@ -31,10 +31,13 @@ jobs:
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
       - name: Run both methods on the same model page
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+          MODEL_KEYWORD: ${{ inputs.model_keyword }}
         run: |
           python marlene-mukai-moldes/scripts/compare_capture_methods.py \
-            --url "${{ inputs.target_url }}" \
-            --model "${{ inputs.model_keyword }}"
+            --url "$TARGET_URL" \
+            --model "$MODEL_KEYWORD"
       - name: Upload side-by-side comparison
         uses: actions/upload-artifact@v4
         with:
