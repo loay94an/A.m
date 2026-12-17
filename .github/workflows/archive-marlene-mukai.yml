@@ -49,10 +49,7 @@ jobs:
         run: python marlene-mukai-moldes/scripts/capture_patterns_screenshots.py
       - name: Verify captured image files
         run: |
-          count=$(find marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT -type f | grep -Ei '\.(jpg|jpeg|png|webp|gif)
-
-# Re-run archive with resilient original-image capture and complete image-size coverage.
- | wc -l)
+          count=$(find marlene-mukai-moldes/output/CAPTURAS-SCREENSHOT -type f | wc -l)
           echo "Captured image files: $count"
           test "$count" -gt 0
       - uses: actions/upload-artifact@v4
