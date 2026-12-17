@@ -31,3 +31,15 @@ test("registry rejects malformed identities", async () => {
   await assert.rejects(registry.register({ deviceId: "bad id", displayName: "Bad", inviteId: invite, publicKeyJwk, mutuallyConfirmed: true }));
   await assert.rejects(registry.register({ deviceId: "phone-a", displayName: "Phone A", inviteId: invite, mutuallyConfirmed: true }));
 });
+
+test("re-enrolling a revoked device preserves the revocation audit record", async () => {
+  const registry = new TrustedDeviceRegistry({ adapter: new AtomicMemoryAdapter(), passphrase });
+  await registry.register({ deviceId: "phone-b", displayName: "Phone B", role: "cashier", inviteId: invite, publicKeyJwk, mutuallyConfirmed: true, now: 100 });
+  await registry.revoke("phone-b", 200);
+  await registry.register({ deviceId: "phone-b", displayName: "Phone B replacement", role: "cashier", inviteId: "zyxwvutsrqponmlkjihgfedc", publicKeyJwk, mutuallyConfirmed: true, now: 300 });
+  const records = await registry.list();
+  assert.equal(records.length, 2);
+  assert.equal(records[0].revokedAt, 200);
+  assert.equal(records[1].revokedAt, null);
+  assert.equal(await registry.isTrusted("phone-b"), true);
+});

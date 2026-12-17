@@ -43,7 +43,6 @@ export class TrustedDeviceRegistry {
     return this.#mutate((state) => {
       if (state.consumedInviteIds.includes(inviteId)) throw new Error("Pairing invitation was already consumed");
       if (state.devices.some((item) => item.deviceId === deviceId && !item.revokedAt)) throw new Error("Device is already trusted");
-      state.devices = state.devices.filter((item) => item.deviceId !== deviceId);
       const record = { deviceId, displayName: displayName.trim(), role, publicKeyJwk: { ...publicKeyJwk }, trustedAt: now, lastSeenAt: now, revokedAt: null };
       state.devices.push(record); state.consumedInviteIds.push(inviteId);
       return Object.freeze({ ...record });
