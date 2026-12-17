@@ -8,7 +8,6 @@ on:
       - marlene-mukai-archive
     paths:
       - marlene-mukai-moldes/scripts/test_child_model_download.py
-      - .github/workflows/test-child-model-download-v4.yml
   workflow_dispatch:
 permissions:
   contents: read
