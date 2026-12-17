@@ -8,6 +8,8 @@ import { DomainKeyring } from "@am/security/domain-keyring";
 import { DeviceIdentity } from "@am/devices/identity";
 import { TrustedDeviceRegistry } from "@am/devices";
 import { applyDeviceRevocation, verifyDeviceRevocation } from "@am/devices/revocation";
+import { connectPairedDevice } from "./device-pairing.js";
+import { hasPermission, filterOperationsForRole } from "@am/domain/authorization";
 
 const NAV = [
   ["home", "الرئيسية", "⌂"],
@@ -32,6 +34,7 @@ function nextSequence(replica, deviceId) {
 
 export default function App() {
   const [passphrase, setPassphrase] = useState("");
+  const [initialMode, setInitialMode] = useState("owner");
   const [vault, setVault] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,6 +50,14 @@ export default function App() {
   const [pairImage, setPairImage] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const [scannedPairing, setScannedPairing] = useState(null);
+  const [pairOffer, setPairOffer] = useState(null);
+  const [signalUrl, setSignalUrl] = useState(() => localStorage.getItem("am-signal-url") || "");
+  const [iceServersJson, setIceServersJson] = useState(() => localStorage.getItem("am-ice-servers") || "[]");
+  const [peerRole, setPeerRole] = useState("cashier");
+  const [connectionStatus, setConnectionStatus] = useState("غير متصل");
+  const [trustedDevices, setTrustedDevices] = useState([]);
+  const [peerChannel, setPeerChannel] = useState(null);
+  const [remoteRole, setRemoteRole] = useState(null);
   const videoRef = useRef(null);
 
   const operations = vault?.replica.exportOperations() ?? [];
@@ -77,12 +88,14 @@ export default function App() {
       const registry = new TrustedDeviceRegistry({ adapter, passphrase });
       const keyring = await new DomainKeyring({ adapter, passphrase }).initialize();
       const identity = await DeviceIdentity.loadOrCreate({ deviceId, adapter, passphrase });
+      let role = await adapter.get("am-local-role");
+      if (!role) { role = initialMode === "owner" ? "owner" : "staff"; await adapter.put("am-local-role", role); }
       const replica = new PersistentReplica({
         journal,
         verifyOperation: async (operation) => {
           const devices = await registry.list();
           const issuer = devices.find((device) => device.deviceId === operation.deviceId) ??
-            (operation.deviceId === identity.deviceId ? { deviceId, role: "owner", publicKeyJwk: identity.publicKeyJwk } : null);
+            (operation.deviceId === identity.deviceId ? { deviceId, role, publicKeyJwk: identity.publicKeyJwk } : null);
           if (!issuer) return false;
           return verifyDeviceRevocation(operation, {
             issuerDeviceId: issuer.deviceId,
@@ -93,14 +106,15 @@ export default function App() {
         processOperation: async (operation) => {
           const devices = await registry.list();
           const issuer = devices.find((device) => device.deviceId === operation.deviceId) ??
-            (operation.deviceId === identity.deviceId ? { deviceId, role: "owner", publicKeyJwk: identity.publicKeyJwk } : null);
+            (operation.deviceId === identity.deviceId ? { deviceId, role, publicKeyJwk: identity.publicKeyJwk } : null);
           if (!issuer) throw new Error("تعذر التحقق من جهاز مصدر قرار الإلغاء.");
           const targetExists = devices.some((device) => device.deviceId === operation.payload.targetDeviceId);
           if (targetExists) await applyDeviceRevocation({ operation, issuerDevice: issuer, registry });
         }
       });
       await replica.restore();
-      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role: "owner" });
+      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role });
+      setTrustedDevices(await registry.list());
       setNotice("تم فتح المخزن المحلي المشفر. بيانات العمل لا تُرسل إلى خادم مركزي.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر فتح المخزن المحلي.");
@@ -109,6 +123,7 @@ export default function App() {
 
   async function addMovement(delta) {
     if (!vault) return;
+    if (!hasPermission(vault.role, "inventory.adjust")) { setError("ليس لديك صلاحية تعديل المخزون."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const op = createOperation({
@@ -119,6 +134,7 @@ export default function App() {
         createdAt: new Date().toISOString()
       });
       await vault.replica.applyBatch([op]);
+      if (peerChannel && remoteRole) { const allowed = filterOperationsForRole(remoteRole, [op]); if (allowed.length) await peerChannel.sendBatch(allowed); }
       setNotice("تم حفظ حركة المخزون محلياً في السجل المشفر.");
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -127,6 +143,7 @@ export default function App() {
   async function postJournal(event) {
     event.preventDefault();
     if (!vault) return;
+    if (!hasPermission(vault.role, "ledger.post")) { setError("ليس لديك صلاحية ترحيل القيود المحاسبية."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const amount = Math.round(Number(accountAmount) * 100);
@@ -146,6 +163,7 @@ export default function App() {
         createdAt: new Date().toISOString()
       });
       await vault.replica.applyBatch([op]);
+      if (peerChannel && remoteRole) { const allowed = filterOperationsForRole(remoteRole, [op]); if (allowed.length) await peerChannel.sendBatch(allowed); }
       setNotice("تم ترحيل القيد المتوازن وحفظه محلياً.");
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -186,11 +204,12 @@ export default function App() {
   }
 
   async function createQr() {
-    if (!vault) return;
+    if (!vault || !hasPermission(vault.role, "devices.manage")) return;
     try {
       const { createPairingOffer } = await import("@am/sync/pairing");
       const offer = await createPairingOffer({ deviceId: vault.deviceId });
       const image = await QRCode.toDataURL(offer.qrText, { width: 260, margin: 2, errorCorrectionLevel: "M" });
+      setPairOffer(offer);
       setPairQr(offer.qrText); setPairImage(image);
       setNotice("دعوة الاقتران مؤقتة. لا تشارك صورة الرمز أو نصه مع أي شخص غير الجهاز المقصود.");
     } catch (e) { setError(e.message); }
@@ -224,9 +243,46 @@ export default function App() {
 
   useEffect(() => {
     if (!pairQr) return;
-    const timer = setTimeout(() => { setPairQr(""); setPairImage(""); }, 90_000);
+    const timer = setTimeout(() => { pairOffer?.expire(); setPairQr(""); setPairImage(""); setPairOffer(null); }, 90_000);
     return () => clearTimeout(timer);
-  }, [pairQr]);
+  }, [pairQr, pairOffer]);
+
+  async function startOwnerConnection() {
+    if (!vault || !pairOffer || !hasPermission(vault.role, "devices.manage")) return;
+    setBusy(true); setError(""); setConnectionStatus("جارٍ الاتصال بخادم الإشارة…");
+    try {
+      const result = await connectPairedDevice({
+        vault, invitation: pairOffer, initiator: true, remoteRole: peerRole, signalingUrl, iceServers: JSON.parse(iceServersJson),
+        confirmPeer: (message) => window.confirm(message),
+        onState: (state) => setConnectionStatus(state)
+      });
+      setPeerChannel(result.peerChannel); setRemoteRole(result.peerRole);
+      setConnectionStatus("متصل — " + result.peerDeviceId);
+      setTrustedDevices(await vault.registry.list());
+      setPairOffer(null); setPairQr(""); setPairImage("");
+      setNotice("تم الاقتران والتحقق من هوية الجهاز، ونُقلت العمليات المسموح بها حسب دوره.");
+    } catch (e) { setConnectionStatus("غير متصل"); setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function startScannedConnection() {
+    if (!vault || !scannedPairing) return;
+    setBusy(true); setError(""); setConnectionStatus("جارٍ الاتصال بخادم الإشارة…");
+    try {
+      const result = await connectPairedDevice({
+        vault, invitation: scannedPairing, initiator: false, remoteRole: "owner", signalingUrl, iceServers: JSON.parse(iceServersJson),
+        confirmPeer: (message) => window.confirm(message),
+        onState: (state) => setConnectionStatus(state)
+      });
+      setVault((current) => ({ ...current, role: result.localRole }));
+      setPeerChannel(result.peerChannel); setRemoteRole(result.peerRole);
+      setConnectionStatus("متصل — " + result.peerDeviceId);
+      setTrustedDevices(await vault.registry.list());
+      setScannedPairing(null);
+      setNotice("تم الاقتران. دور هذا الجهاز الآن: " + result.localRole);
+    } catch (e) { setConnectionStatus("غير متصل"); setError(e.message); }
+    finally { setBusy(false); }
+  }
 
   async function revokeDevice(device) {
     if (!vault || vault.role !== "owner") return;
@@ -242,6 +298,7 @@ export default function App() {
         identity: vault.identity
       });
       await vault.replica.applyBatch([operation]);
+      setTrustedDevices(await vault.registry.list());
       setNotice("تم تسجيل قرار الإلغاء محلياً. يلزم إيصاله إلى بقية الأجهزة الموثوقة عند اتصالها، وتوزيع مفاتيح المجالات الجديدة قبل اعتبار الإلغاء مكتملاً.");
     } catch (e) { setError(e.message); }
   }
@@ -260,7 +317,7 @@ export default function App() {
               onChange={(e) => setPassphrase(e.target.value)} placeholder="12 حرفاً على الأقل" />
             <button className="primary full" disabled={busy}>{busy ? "جارٍ فتح المخزن…" : "فتح AM"}</button>
           </form>
-          <p className="tiny muted">تنبيه: إذا نسيت عبارة المرور فلن يمكن استعادة البيانات المشفرة منها.</p>
+          <label>طريقة إعداد هذا الجهاز</label><div className="mode-choice"><label><input type="radio" name="initialMode" checked={initialMode === "owner"} onChange={() => setInitialMode("owner")} /> إنشاء محل جديد (مالك)</label><label><input type="radio" name="initialMode" checked={initialMode === "join"} onChange={() => setInitialMode("join")} /> الانضمام إلى محل موجود</label></div><p className="tiny muted">تنبيه: إذا نسيت عبارة المرور فلن يمكن استعادة البيانات المشفرة منها.</p>
           {error && <p className="alert error">{error}</p>}
         </div>
       </main>
@@ -275,14 +332,14 @@ export default function App() {
         <div className="brand"><div className="brand-mark small">AM</div><div><strong>AM</strong><small>إدارة الأعمال</small></div></div>
         <div className="workspace"><span className="status-dot" /> نسخة محلية مشفرة</div>
         <nav>
-          {NAV.map(([id, label, icon]) => (
+          {NAV.filter(([id]) => id !== "accounting" || hasPermission(vault.role, "ledger.post")).filter(([id]) => id !== "inventory" || hasPermission(vault.role, "inventory.view")).filter(([id]) => id !== "staff" || hasPermission(vault.role, "staff.view")).filter(([id]) => id !== "purchases" || hasPermission(vault.role, "purchasing.view") || hasPermission(vault.role, "purchasing.receive")).filter(([id]) => id !== "sales" || hasPermission(vault.role, "sales.view") || hasPermission(vault.role, "sales.create")).filter(([id]) => id !== "devices" || hasPermission(vault.role, "devices.view") || hasPermission(vault.role, "devices.manage")).map(([id, label, icon]) => (
             <button key={id} className={active === id ? "nav-item active" : "nav-item"} onClick={() => setActive(id)}>
               <span className="nav-icon">{icon}</span><span>{label}</span>
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <small>الجهاز الحالي</small>
+          <small>الدور: {vault.role}</small><small>الجهاز الحالي</small>
           <strong>{vault.deviceId.slice(0, 15)}…</strong>
           <small>الدور: مالك</small>
         </div>
@@ -292,7 +349,7 @@ export default function App() {
         <header className="topbar">
           <div><p className="eyebrow">مساحة العمل</p><h1>{activeLabel}</h1></div>
           <div className="top-actions">
-            <span className="online-pill"><i /> يعمل محلياً</span>
+            <span className="online-pill"><i /> {connectionStatus}</span>
             <button className="icon-button" onClick={() => setDark(!dark)} title="تغيير المظهر">{dark ? "☼" : "☾"}</button>
           </div>
         </header>
@@ -322,7 +379,7 @@ export default function App() {
           </>
         )}
 
-        {active === "inventory" && (
+        {active === "inventory" && hasPermission(vault.role, "inventory.view") && (
           <section className="panel narrow-panel">
             <div className="panel-head"><div><h2>حركة المخزون</h2><p className="muted">تُحفظ الحركة أولاً في سجل محلي مشفر.</p></div></div>
             <label>معرّف الصنف</label><input value={productId} onChange={(e) => setProductId(e.target.value)} />
@@ -333,7 +390,7 @@ export default function App() {
           </section>
         )}
 
-        {active === "accounting" && (
+        {active === "accounting" && hasPermission(vault.role, "ledger.post") && (
           <section className="panel narrow-panel">
             <h2>ترحيل قيد محاسبي</h2><p className="muted">نموذج أولي لقيد افتتاحي متوازن بعملة الدينار الأردني.</p>
             <form onSubmit={postJournal}>
@@ -349,15 +406,19 @@ export default function App() {
           <section className="content-grid">
             <article className="panel">
               <h2>الأجهزة الموثوقة</h2><p className="muted">تظهر الأجهزة التي تم تسجيلها بعد تأكيد الاقتران المتبادل.</p>
-              <div className="empty">لم تُسجّل أجهزة أخرى بعد.</div>
-              <div className="button-row"><button className="primary" onClick={createQr}>إنشاء دعوة QR مؤقتة</button><button className="secondary" onClick={() => setScanOpen(true)}>مسح رمز جهاز آخر</button></div>
-              {scannedPairing && <div className="alert success">تم التحقق من دعوة الجهاز: {scannedPairing.inviterDeviceId}. تنتهي في {new Date(scannedPairing.expiresAt).toLocaleTimeString("ar-JO")}.</div>}
-              {pairImage && <div className="qr-panel"><img src={pairImage} alt="رمز اقتران AM" /><small>صالحة لمدة 90 ثانية. لا تشاركها إلا مع الجهاز المقصود.</small><button className="secondary" onClick={() => { setPairImage(""); setPairQr(""); }}>إغلاق الرمز</button></div>}
-              <p className="tiny muted">المتاح الآن: إنشاء الرمز ومسحه والتحقق من الدعوة. إنشاء اتصال WebRTC ونقل العمليات ما زالا قيد الربط.</p>
+              {trustedDevices.length === 0 ? <div className="empty">لم تُسجّل أجهزة أخرى بعد.</div> : trustedDevices.map((device) => <div className="balance-row" key={device.deviceId + ":" + device.trustedAt}><span>{device.displayName} — {device.role}{device.revokedAt ? " (ملغى)" : ""}</span><strong>{device.revokedAt ? "غير موثوق" : "موثوق"}</strong>{!device.revokedAt && vault.role === "owner" && <button className="text-button" onClick={() => revokeDevice(device)}>إلغاء</button>}</div>)}
+              <div className="button-row"><button className="primary" onClick={createQr} disabled={!hasPermission(vault.role, "devices.manage")}>إنشاء دعوة QR مؤقتة</button><button className="secondary" onClick={() => setScanOpen(true)}>مسح رمز جهاز آخر</button></div>
+              <label>الدور الذي ستمنحه للجهاز الجديد</label><select value={peerRole} onChange={(e) => setPeerRole(e.target.value)} disabled={!hasPermission(vault.role, "devices.manage")}><option value="cashier">كاشير</option><option value="inventory">أمين مخزن</option><option value="accountant">محاسب</option><option value="manager">مدير</option><option value="staff">موظف</option></select>
+              <label>عنوان خادم الإشارة (WSS)</label><input value={signalUrl} onChange={(e) => { setSignalUrl(e.target.value); localStorage.setItem("am-signal-url", e.target.value); }} placeholder="wss://your-signaling-host" />
+              <label>إعدادات STUN/TURN بصيغة JSON</label><textarea rows="2" value={iceServersJson} onChange={(e) => { setIceServersJson(e.target.value); localStorage.setItem("am-ice-servers", e.target.value); }} placeholder='[{"urls":"stun:stun.example.com:3478"}]' />
+              {scannedPairing && <div className="qr-panel"><strong>دعوة من الجهاز {scannedPairing.inviterDeviceId}</strong><small>تنتهي في {new Date(scannedPairing.expiresAt).toLocaleTimeString("ar-JO")}</small><button className="primary" disabled={busy || !signalUrl} onClick={startScannedConnection}>الاتصال بالجهاز المالك</button></div>}
+              <div className="balance-row"><span>حالة الاتصال</span><strong>{connectionStatus}</strong></div>
+              {pairImage && <div className="qr-panel"><img src={pairImage} alt="رمز اقتران AM" /><small>صالحة لمدة 90 ثانية. لا تشاركها إلا مع الجهاز المقصود.</small><button className="primary" disabled={busy || !signalUrl} onClick={startOwnerConnection}>ابدأ الاتصال بالجهاز</button><button className="secondary" onClick={() => { pairOffer?.expire(); setPairImage(""); setPairQr(""); setPairOffer(null); }}>إغلاق الرمز</button></div>}
+              <p className="tiny muted">تأكد من تشغيل خادم الإشارة، واستخدم TURN عند الحاجة لعبور NAT. يجب مقارنة رمز التأكيد يدوياً على الجهازين.</p>
             </article>
             <article className="panel">
               <h2>حالة المزامنة</h2>
-              <div className="sync-state"><span className="sync-icon">↔</span><strong>غير متصل بأي جهاز</strong><p className="muted">تستمر العمليات محلياً. ستتم المزامنة عند اكتمال خدمة الإشارة والاتصال المباشر.</p></div>
+              <div className="sync-state"><span className="sync-icon">↔</span><strong>{connectionStatus}</strong><p className="muted">تُرسل العمليات المسموح بها فقط حسب دور الجهاز المقابل. نجاح الاتصال عبر الإنترنت قد يتطلب TURN.</p></div>
               <div className="balance-row"><span>العمليات المحلية</span><strong>{operations.length}</strong></div>
               <div className="balance-row"><span>نسخ احتياطية مؤكدة</span><strong>غير متاح</strong></div>
             </article>
@@ -384,7 +445,7 @@ export default function App() {
       </main>
       {scanOpen && <div className="modal-backdrop"><div className="scanner-modal"><div className="panel-head"><h3>مسح رمز اقتران AM</h3><button className="icon-button" onClick={() => setScanOpen(false)}>×</button></div><video ref={videoRef} className="scanner-video" muted playsInline /><p className="tiny muted">اسمح للكاميرا بالعمل ووجّهها إلى رمز QR الخاص بالجهاز الآخر.</p></div></div>}
       <nav className="mobile-nav">
-        {NAV.filter(([id]) => ["home","sales","inventory","accounting","devices","settings"].includes(id)).map(([id,label,icon]) =>
+        {NAV.filter(([id]) => ["home","sales","inventory","accounting","devices","settings"].includes(id)).filter(([id]) => id !== "accounting" || hasPermission(vault.role, "ledger.post")).filter(([id]) => id !== "inventory" || hasPermission(vault.role, "inventory.view")).filter(([id]) => id !== "sales" || hasPermission(vault.role, "sales.view") || hasPermission(vault.role, "sales.create")).filter(([id]) => id !== "devices" || hasPermission(vault.role, "devices.view") || hasPermission(vault.role, "devices.manage")).map(([id,label,icon]) =>
           <button key={id} className={active === id ? "selected" : ""} onClick={() => setActive(id)}><span>{icon}</span><small>{label.split(" ")[0]}</small></button>
         )}
       </nav>

@@ -16,3 +16,16 @@ test("unknown roles and malformed permissions fail closed", () => {
   assert.throws(() => assertPermission("cashier", "ledger.post"), { code: "AM_PERMISSION_DENIED" });
   assert.throws(() => permissionsForRole("unknown"), /Unknown/);
 });
+
+import { canAccessOperation, filterOperationsForRole, assertOperationAccess } from "../src/authorization.js";
+test("operation replication is filtered by the receiving device role", () => {
+  const stock = { kind: "inventory.movement" };
+  const ledger = { kind: "ledger.posting" };
+  const revoke = { kind: "device.revocation" };
+  assert.equal(canAccessOperation("cashier", stock), true);
+  assert.equal(canAccessOperation("cashier", ledger), false);
+  assert.equal(canAccessOperation("accountant", ledger), true);
+  assert.equal(canAccessOperation("staff", revoke), true);
+  assert.deepEqual(filterOperationsForRole("cashier", [stock, ledger, revoke]), [stock, revoke]);
+  assert.throws(() => assertOperationAccess("cashier", ledger), { code: "AM_OPERATION_ACCESS_DENIED" });
+});

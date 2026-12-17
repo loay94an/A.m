@@ -82,7 +82,7 @@ test("peer transport transfers batches only through encrypted session envelopes"
   const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
   const rightReplica = new Replica();
   const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right", cipher: cipherB });
-  await left.announce();
+  await Promise.all([left.announce(), right.announce()]);
   const result = await left.sendBatch([movement("o1", 7)]);
   assert.equal(result.inserted, 1);
   assert.equal(rightReplica.inventoryBalance("rice"), 7);
@@ -97,6 +97,7 @@ test("large batches are split, encrypted, reassembled, and applied atomically", 
   const replica = new Replica();
   const right = new PeerChannel({ channel: b, replica, deviceId: "right", cipher: cipherB, maxFrameChars: 256 });
   const batch = Array.from({ length: 40 }, (_, i) => movement("o" + (i + 1), 1));
+  await Promise.all([left.announce(), right.announce()]);
   const result = await left.sendBatch(batch);
   assert.equal(result.inserted, 40);
   assert.equal(replica.inventoryBalance("rice"), 40);
@@ -112,6 +113,7 @@ test("invalid operations reject the sender without partially applying a received
   const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right", cipher: cipherB });
   const valid = movement("o1", 5);
   const invalid = { ...movement("o2", 1), payload: { productId: "rice", quantityDelta: 0 } };
+  await Promise.all([left.announce(), right.announce()]);
   await assert.rejects(left.sendBatch([valid, invalid]), /quantityDelta/);
   assert.equal(rightReplica.size, 0);
   left.close();

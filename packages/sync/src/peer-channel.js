@@ -21,6 +21,10 @@ export class PeerChannel {
   #pendingAcks = new Map();
   #incoming = new Map();
   #closed = false;
+  #ready = false;
+  #readyResolve;
+  #readyReject;
+  #readyPromise;
 
   constructor({ channel, replica, deviceId, cipher, maxFrameChars = 12_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
@@ -33,6 +37,8 @@ export class PeerChannel {
     this.#deviceId = deviceId;
     this.#cipher = cipher;
     this.#maxFrameChars = maxFrameChars;
+    this.#readyPromise = new Promise((resolve, reject) => { this.#readyResolve = resolve; this.#readyReject = reject; });
+    this.#readyPromise.catch(() => {});
     listen(channel, "message", (event) => {
       const raw = typeof event.data === "string" ? event.data : String(event.data);
       this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));
@@ -42,13 +48,17 @@ export class PeerChannel {
   }
 
   async announce() {
+    if (this.#ready) return;
     await this.#send({ protocol: PROTOCOL, type: "hello", deviceId: this.#deviceId });
+    await this.#readyPromise;
   }
 
   async sendBatch(operations) {
     if (!Array.isArray(operations) || operations.length === 0) throw new TypeError("A non-empty operations batch is required");
     const json = JSON.stringify(operations);
     if (new TextEncoder().encode(json).byteLength > MAX_BATCH_BYTES) throw new RangeError("Batch exceeds the 8 MiB transport limit");
+    if (!this.#ready) throw new Error("Peer channel handshake is not complete");
+    if (!this.#ready) throw new Error("Peer channel handshake is not complete");
     const batchId = makeId();
     const chunkCount = Math.ceil(json.length / this.#maxFrameChars);
     const ack = new Promise((resolve, reject) => this.#pendingAcks.set(batchId, { resolve, reject }));
@@ -70,6 +80,7 @@ export class PeerChannel {
   close(reason = new Error("Peer channel closed")) {
     if (this.#closed) return;
     this.#closed = true;
+    this.#readyReject?.(reason);
     for (const pending of this.#pendingAcks.values()) pending.reject(reason);
     this.#pendingAcks.clear();
     this.#incoming.clear();
@@ -103,10 +114,13 @@ export class PeerChannel {
     if (!message || message.protocol !== PROTOCOL || typeof message.type !== "string") return;
     if (message.type === "hello") {
       if (typeof message.deviceId !== "string" || !message.deviceId) return;
-      void this.#send({ protocol: PROTOCOL, type: "hello-ack", deviceId: this.#deviceId }).catch(() => {});
+      void this.#send({ protocol: PROTOCOL, type: "hello-ack", deviceId: this.#deviceId }).catch((error) => this.close(error));
       return;
     }
-    if (message.type === "hello-ack") return;
+    if (message.type === "hello-ack") {
+      if (message.deviceId === this.#deviceId) return;
+      this.#ready = true; this.#readyResolve?.(); return;
+    }
     if (message.type === "ack" && typeof message.batchId === "string") {
       this.#pendingAcks.get(message.batchId)?.resolve(message.result);
       return;
