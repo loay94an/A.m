@@ -1,0 +1,69 @@
+name: Full website offline mirror
+on:
+  push:
+    branches: [marlene-full-site-mirror]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: marlene-full-site-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget zip
+          mkdir -p mirror/site mirror/logs
+      - name: Probe website
+        continue-on-error: true
+        run: |
+          curl -L --max-time 45 -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36" -D mirror/logs/headers.txt -o mirror/logs/homepage-probe.html -w "HTTP_STATUS=%{http_code}\nSIZE=%{size_download}\n" https://marlenemukaimoldeinfantil.com.br/ | tee mirror/logs/probe.txt || true
+      - name: Recursively download public site
+        continue-on-error: true
+        run: |
+          set +e
+          wget --recursive --level=inf --page-requisites --convert-links --adjust-extension --backup-converted --no-parent --domains=marlenemukaimoldeinfantil.com.br,www.marlenemukaimoldeinfantil.com.br --directory-prefix=mirror/site --wait=1 --random-wait --timeout=30 --tries=2 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36" --server-response --verbose https://marlenemukaimoldeinfantil.com.br/ 2>&1 | tee mirror/logs/wget.log
+          echo "WGET_EXIT=${PIPESTATUS[0]}" | tee mirror/logs/wget-exit.txt
+          exit 0
+      - name: Validate and package
+        id: validate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, json
+          root=Path("mirror/site")
+          files=[p for p in root.rglob("*") if p.is_file()]
+          exts={".jpg",".jpeg",".png",".webp",".gif",".svg",".avif"}
+          html=[p for p in files if p.suffix.lower() in {".html",".htm"}]
+          images=[p for p in files if p.suffix.lower() in exts]
+          css=[p for p in files if p.suffix.lower()==".css"]
+          js=[p for p in files if p.suffix.lower()==".js"]
+          pdf=[p for p in files if p.suffix.lower()==".pdf"]
+          challenge=[]
+          for p in html[:100]:
+            s=p.read_text(errors="ignore")[:30000].lower()
+            if "just a moment" in s or "cf-chl-" in s or ("cloudflare" in s and "checking your browser" in s): challenge.append(str(p))
+          report={"total_files":len(files),"html_pages":len(html),"images":len(images),"css":len(css),"javascript":len(js),"pdf":len(pdf),"cloudflare_challenge_pages":len(challenge)}
+          Path("mirror/logs/validation.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          if len(html)<2 or len(images)+len(css)+len(js)<2 or len(challenge)>=len(html):
+            raise SystemExit("Incomplete mirror: refusing to create a misleading ZIP.")
+          with zipfile.ZipFile("marlene-mukai-full-website.zip","w",zipfile.ZIP_DEFLATED) as z:
+            for p in files: z.write(p,p.relative_to(root))
+          PY
+      - name: Upload ZIP and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marlene-mukai-full-website-mirror
+          path: |
+            marlene-mukai-full-website.zip
+            mirror/logs/
+          if-no-files-found: warn
+          retention-days: 30
