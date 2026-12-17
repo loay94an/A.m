@@ -1,121 +1,195 @@
 #!/usr/bin/env python3
-"""Collect free, public women's garment patterns from marlenemukai.com.br.
-Uses normal Chromium navigation; does not bypass challenges, subscriptions or CAPTCHA."""
-import asyncio, json, re, zipfile, hashlib
+"""Collect public women's garment patterns with auditable diagnostics."""
+from __future__ import annotations
+import concurrent.futures, hashlib, json, re, time, unicodedata
 from pathlib import Path
-from urllib.parse import urlparse, urljoin
-from playwright.async_api import async_playwright
+from urllib.parse import urljoin, urlparse
+import requests
+from bs4 import BeautifulSoup
 from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
+from pypdf import PdfReader
 
-SITE = "https://marlenemukai.com.br"
-OUT = Path("women-pattern-archive")
-IMGDIR = OUT / "IMAGENS"
-PDFDIR = OUT / "PDF"
-EXCLUDE = re.compile(r"masculin|masculino|homem|infantil|bebe|beb[eê]|juvenil|crianc|criança|unissex|curso|aula|tutorial|ajuste|como fazer|assinatura|exclusivo", re.I)
-GARMENT = re.compile(r"blusa|camisa|camiseta|regata|top|cropped|vestido|cal[cç]a|short|bermuda|legging|saia|macac[aã]o|macaquinho|casaco|jaqueta|blazer|cardigan|colete|pijama|lingerie|calcinha|suti[aã]|kimono|robe|body|conjunto", re.I)
-BAD = re.compile(r"logo|banner|avatar|autor|author|whatsapp|facebook|instagram|an[uú]ncio|publicidade|icone|ícone", re.I)
+SITE = "https://marlenemukai.com.br/"
+ROOT = Path("women-pattern-archive")
+IMG = ROOT / "IMAGENS"
+PDF = ROOT / "PDF"
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36", "Accept-Language": "pt-BR,pt;q=0.9"}
+GARMENT = re.compile(r"blusa|camisa|camiseta|regata|top|cropped|vestido|cal[cç]a|short|bermuda|legging|saia|macac[aã]o|macaquinho|jardineira|casaco|jaqueta|blazer|cardigan|colete|pijama|lingerie|calcinha|suti[aã]|kimono|robe|body|conjunto", re.I)
+EXCLUDE = re.compile(r"masculin|masculino|homem|infantil|beb[eê]|juvenil|crian[cç]|unissex|curso|aula|tutorial|assinatura|exclusivo|moldes? prontos para venda", re.I)
+BAD = re.compile(r"logo|banner|avatar|autor|author|whatsapp|facebook|instagram|publicidade|an[uú]ncio|icone|ícone", re.I)
+PATTERN = re.compile(r"molde|modelagem|esquema|corte|tabela de medidas|grade de tamanhos|frente|costas|manga", re.I)
+PAID = re.compile(r"somente para assinantes|conte[uú]do exclusivo para assinantes|dispon[ií]vel apenas para assinantes|moldes? em tamanho real.{0,80}assinatura", re.I)
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "")
+    return "".join(c for c in s if not unicodedata.combining(c)).lower()
+
 def slug(s):
-    import unicodedata
-    s=unicodedata.normalize("NFKD",s).encode("ascii","ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+","-",s).strip("-")[:85] or "modelo"
-async def main():
-    OUT.mkdir(exist_ok=True); IMGDIR.mkdir(exist_ok=True); PDFDIR.mkdir(exist_ok=True)
-    records=[]; seen=set(); errors=[]
-    async with async_playwright() as p:
-        browser=await p.chromium.launch(headless=True)
-        context=await browser.new_context(locale="pt-BR", viewport={"width":1440,"height":1000},
-            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36")
-        # Crawl archive pages concurrently with isolated browser pages.
-        archive_urls=[f"{SITE}/category/molde/page/{n}/" for n in range(1,65)]
-        archive_urls += [f"{SITE}/category/modelagem/page/{n}/" for n in range(1,72)]
-        sem=asyncio.Semaphore(6)
-        async def crawl_archive(url):
-            async with sem:
-                tab=await context.new_page()
-                tab.set_default_timeout(18000)
-                try:
-                    response=await tab.goto(url,wait_until="domcontentloaded",timeout=35000)
-                    if not response or response.status!=200:
-                        return url, [], {"url":url,"status":response.status if response else None}
-                    body=(await tab.locator("body").inner_text())[:4000]
-                    if re.search(r"captcha|verify you are human|checking your browser",body,re.I):
-                        return url, [], {"url":url,"error":"challenge detected; stopped without bypass"}
-                    links=await tab.locator("article a[href], .type-post a[href], .post a[href]").evaluate_all(
-                        "els => els.map(a=>({href:a.href,title:(a.innerText||a.getAttribute('title')||'').trim()}))")
-                    return url, links, None
-                except Exception as e:
-                    return url, [], {"url":url,"error":str(e)[:180]}
-                finally:
-                    await tab.close()
-        results=await asyncio.gather(*(crawl_archive(u) for u in archive_urls))
-        for n,(archive_url,links,error) in enumerate(results,1):
-            if error: errors.append(error)
-            for item in links:
-                u=item["href"].split("#")[0]
-                if urlparse(u).netloc.endswith("marlenemukai.com.br") and u not in seen and not re.search(r"/(category|tag|author|page)/",urlparse(u).path):
-                    seen.add(u)
-            if n%15==0: print(f"[ARCHIVES] {n}/{len(archive_urls)} pages; unique links={len(seen)}",flush=True)
-        page=await context.new_page()
-        page.set_default_timeout(18000)
-        urls=sorted(seen)
-        print(f"[DISCOVERY] unique article URLs={len(urls)}",flush=True)
-        for i,u in enumerate(urls,1):
-            try:
-                resp=await page.goto(u,wait_until="domcontentloaded",timeout=35000)
-                if not resp or resp.status!=200: continue
-                title=(await page.locator("h1").first.inner_text(timeout=5000)).strip()
-                if not GARMENT.search(title) or EXCLUDE.search(title): continue
-                article=page.locator("article .entry-content, .entry-content, article").first
-                txt=(await article.inner_text(timeout=5000))[:18000]
-                if re.search(r"somente para assinantes|conte[uú]do exclusivo para assinantes|molde em tamanho real na assinatura|entrou na assinatura",txt,re.I): continue
-                if not re.search(r"esquema de modelagem|molde|modelagem|tamanho|medidas",txt,re.I): continue
-                folder=IMGDIR/slug(title); folder.mkdir(parents=True,exist_ok=True)
-                imgs=await article.locator("img").evaluate_all("""els=>els.map(i=>({src:i.currentSrc||i.src||i.dataset.src||i.dataset.lazySrc||'',alt:i.alt||'',w:i.naturalWidth||0,h:i.naturalHeight||0}))""")
-                candidates=[]; used=set()
-                for im in imgs:
-                    src=im["src"]
-                    if not src.startswith("http") or src in used or im["w"]<220 or im["h"]<160 or BAD.search(im["alt"]): continue
-                    used.add(src); candidates.append(im)
-                saved=[]
-                for k,im in enumerate(candidates,1):
-                    try:
-                        r=await context.request.get(im["src"],timeout=25000)
-                        ct=r.headers.get("content-type","").lower(); data=await r.body()
-                        if not r.ok or not ct.startswith("image/") or len(data)<2500: continue
-                        ext=".jpg" if "jpeg" in ct else ".png" if "png" in ct else ".webp" if "webp" in ct else ".gif" if "gif" in ct else ".img"
-                        dest=folder/f"{k:03d}{ext}"; dest.write_bytes(data)
-                        with Image.open(dest) as imcheck:
-                            if imcheck.width<220 or imcheck.height<160: dest.unlink(); continue
-                            imcheck.verify()
-                        saved.append(dest)
-                    except Exception: pass
-                if len(saved)<2:
-                    for f in saved: f.unlink(missing_ok=True)
-                    continue
-                # Presentation/model image first; remaining original diagrams follow.
-                pdf=PDFDIR/(slug(title)+".pdf")
-                c=canvas.Canvas(str(pdf),pageCompression=1); pages=0
-                for f in saved:
-                    try:
-                        with Image.open(f) as im:
-                            im=im.convert("RGB"); w,h=im.size; scale=min(595.28/w,841.89/h,1)
-                            c.setPageSize((w*scale,h*scale)); c.drawImage(ImageReader(im),0,0,w*scale,h*scale); c.showPage(); pages+=1
-                    except Exception: pass
-                c.save()
-                records.append({"title":title,"url":u,"images":len(saved),"pdf_pages":pages,"files":[str(x) for x in saved]})
-                print(f"[MODEL {len(records)}] {title}: images={len(saved)} pages={pages}",flush=True)
-            except Exception as e: errors.append({"url":u,"error":str(e)[:180]})
-        await browser.close()
-    (OUT/"catalog.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf-8")
-    (OUT/"errors.json").write_text(json.dumps(errors,ensure_ascii=False,indent=2),encoding="utf-8")
-    with zipfile.ZipFile("marlene-mukai-women-patterns.zip","w",zipfile.ZIP_DEFLATED) as z:
-        for f in OUT.rglob("*"):
-            if f.is_file(): z.write(f,f.relative_to(OUT))
-        for f in PDFDIR.rglob("*.pdf"): z.write(f,f.relative_to(OUT))
-    with zipfile.ZipFile("marlene-mukai-women-patterns.zip") as z:
-        assert z.testzip() is None
-    print(f"[SUMMARY] women_models={len(records)} images={sum(x['images'] for x in records)} pdf_pages={sum(x['pdf_pages'] for x in records)} errors={len(errors)}",flush=True)
-    if not records: raise SystemExit("No complete public women's models captured; no success claimed.")
-if __name__=="__main__": asyncio.run(main())
+    s = norm(s)
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:75] or "modelo"
+
+def get(url, timeout=22):
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=timeout)
+        if r.status_code != 200:
+            return None, f"http_{r.status_code}"
+        return r, None
+    except requests.RequestException as e:
+        return None, type(e).__name__ + ": " + str(e)[:120]
+
+def discover():
+    urls = []
+    for sm in (urljoin(SITE, "wp-sitemap.xml"), urljoin(SITE, "sitemap_index.xml"), urljoin(SITE, "post-sitemap.xml")):
+        r, err = get(sm)
+        if not r or "<" not in r.text[:100]:
+            continue
+        soup = BeautifulSoup(r.content, "xml")
+        locs = [x.get_text(strip=True) for x in soup.find_all("loc")]
+        if soup.find("sitemapindex"):
+            for loc in locs:
+                if "post" in loc.lower() or "sitemap" in loc.lower():
+                    child, _ = get(loc)
+                    if child:
+                        cs = BeautifulSoup(child.content, "xml")
+                        urls.extend(x.get_text(strip=True) for x in cs.find_all("loc"))
+        else:
+            urls.extend(locs)
+        if urls:
+            break
+    urls = list(dict.fromkeys(u for u in urls if urlparse(u).netloc.endswith("marlenemukai.com.br") and not any(x in urlparse(u).path for x in ("/category/","/tag/","/author/","/page/"))))
+    if urls:
+        return urls, "sitemap"
+    # Fallback: collect article links from the site's public category archives.
+    found = set()
+    archives = [f"{SITE}category/molde/page/{i}/" for i in range(1, 65)] + [f"{SITE}category/modelagem/page/{i}/" for i in range(1, 72)]
+    def archive(url):
+        r, err = get(url)
+        if not r: return []
+        soup = BeautifulSoup(r.text, "html.parser")
+        return [urljoin(url, a.get("href","").split("#")[0]) for a in soup.select("article a[href], .type-post a[href], .post a[href]")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for links in pool.map(archive, archives):
+            for u in links:
+                p = urlparse(u)
+                if p.netloc.endswith("marlenemukai.com.br") and not any(x in p.path for x in ("/category/","/tag/","/author/","/page/")):
+                    found.add(u)
+    return sorted(found), "category-fallback"
+
+def parse_images(article, page_url):
+    out, seen = [], set()
+    for im in article.find_all("img"):
+        meta = " ".join([im.get("alt",""), im.get("title",""), " ".join(im.get("class",[]))])
+        parent = im.find_parent(["figure"])
+        if parent:
+            meta += " " + parent.get_text(" ", strip=True)
+        if BAD.search(meta):
+            continue
+        candidates = []
+        for key in ("data-full-url","data-large-file","data-src","data-lazy-src","src"):
+            if im.get(key): candidates.append(im.get(key))
+        srcset = im.get("srcset") or im.get("data-srcset") or ""
+        for part in srcset.split(","):
+            bits = part.strip().split()
+            if bits: candidates.append(bits[0])
+        # Prefer the largest explicitly listed source, then the normal image URL.
+        for raw in candidates:
+            u = urljoin(page_url, raw.strip())
+            p = urlparse(u)
+            if p.scheme in ("http","https") and p.netloc.endswith("marlenemukai.com.br") and u not in seen:
+                seen.add(u); out.append((u, meta)); break
+    return out
+
+def handle(url):
+    r, err = get(url, timeout=30)
+    if not r:
+        return {"url":url,"status":"error","reason":err}
+    if "html" not in r.headers.get("content-type","text/html").lower():
+        return {"url":url,"status":"skip","reason":"not_html"}
+    soup = BeautifulSoup(r.text, "html.parser")
+    title_node = soup.select_one("h1.entry-title, article h1, main h1, h1")
+    title = title_node.get_text(" ",strip=True) if title_node else ""
+    article = soup.select_one("article .entry-content, .entry-content, .elementor-widget-theme-post-content, main article, article")
+    if not title or not article:
+        return {"url":url,"title":title,"status":"skip","reason":"missing_title_or_article"}
+    if EXCLUDE.search(title):
+        return {"url":url,"title":title,"status":"skip","reason":"excluded_non_womens_or_paid_title"}
+    if not GARMENT.search(title):
+        return {"url":url,"title":title,"status":"skip","reason":"title_not_garment"}
+    text = article.get_text(" ",strip=True)
+    if PAID.search(text):
+        return {"url":url,"title":title,"status":"skip","reason":"subscriber_only"}
+    if not PATTERN.search(text):
+        return {"url":url,"title":title,"status":"skip","reason":"no_pattern_evidence"}
+    candidates = parse_images(article,url)
+    if len(candidates) < 2:
+        return {"url":url,"title":title,"status":"skip","reason":f"only_{len(candidates)}_image_candidates"}
+    ident = hashlib.sha1(url.encode()).hexdigest()[:8]
+    stem = slug(title) + "-" + ident
+    folder = IMG / stem
+    folder.mkdir(parents=True,exist_ok=True)
+    saved, image_errors = [], []
+    for n,(image_url,meta) in enumerate(candidates,1):
+        try:
+            ir, ie = get(image_url, timeout=25)
+            if not ir:
+                image_errors.append(ie); continue
+            if not ir.headers.get("content-type","").lower().startswith("image/") or len(ir.content)<2500:
+                continue
+            ext = { "image/jpeg":".jpg", "image/png":".png", "image/webp":".webp", "image/gif":".gif" }.get(ir.headers.get("content-type","").split(";")[0].lower(), Path(urlparse(image_url).path).suffix or ".img")
+            dest = folder / f"{n:03d}{ext}"
+            dest.write_bytes(ir.content)
+            with Image.open(dest) as check:
+                if check.width < 220 or check.height < 160:
+                    dest.unlink(missing_ok=True); continue
+                check.verify()
+            saved.append(dest)
+        except Exception as e:
+            image_errors.append(type(e).__name__)
+    if len(saved) < 2:
+        for f in saved: f.unlink(missing_ok=True)
+        return {"url":url,"title":title,"status":"skip","reason":f"only_{len(saved)}_verified_images","image_errors":image_errors[:5]}
+    target = PDF / f"{stem}.pdf"
+    target.parent.mkdir(parents=True,exist_ok=True)
+    c = canvas.Canvas(str(target),pageCompression=1)
+    pages = 0
+    for f in saved:
+        with Image.open(f) as im:
+            im = im.convert("RGB")
+            w,h = im.size
+            scale = min(595.28/w,841.89/h,1)
+            c.setPageSize((w*scale,h*scale))
+            c.drawImage(ImageReader(im),0,0,width=w*scale,height=h*scale)
+            c.showPage(); pages += 1
+    c.save()
+    if pages < 2 or len(PdfReader(str(target),strict=False).pages) != pages:
+        target.unlink(missing_ok=True)
+        return {"url":url,"title":title,"status":"error","reason":"pdf_validation_failed"}
+    return {"url":url,"title":title,"status":"accepted","images":len(saved),"pages":pages,"pdf":str(target),"image_errors":image_errors[:5]}
+
+def main():
+    IMG.mkdir(parents=True,exist_ok=True); PDF.mkdir(parents=True,exist_ok=True)
+    urls, source = discover()
+    print(f"[DISCOVERY] source={source} unique_urls={len(urls)}",flush=True)
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(handle,u):u for u in urls}
+        total = len(futures)
+        for i,f in enumerate(concurrent.futures.as_completed(futures),1):
+            try: results.append(f.result())
+            except Exception as e: results.append({"url":futures[f],"status":"error","reason":type(e).__name__+": "+str(e)[:180]})
+            if i % 20 == 0 or i == total:
+                accepted = sum(x.get("status")=="accepted" for x in results)
+                errors = sum(x.get("status")=="error" for x in results)
+                print(f"[PROGRESS] {i}/{total} accepted={accepted} errors={errors}",flush=True)
+    results.sort(key=lambda x:(x.get("title","").casefold(),x.get("url","")))
+    (ROOT/"catalog.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf-8")
+    summary = {"discovery_source":source,"urls_discovered":len(urls),"models_accepted":sum(x.get("status")=="accepted" for x in results),"skipped":sum(x.get("status")=="skip" for x in results),"errors":sum(x.get("status")=="error" for x in results),"images":sum(x.get("images",0) for x in results),"pages":sum(x.get("pages",0) for x in results)}
+    (ROOT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
+    print("[SUMMARY] "+json.dumps(summary,ensure_ascii=False),flush=True)
+    if summary["models_accepted"] == 0:
+        raise SystemExit("No verified public women's pattern models captured; see catalog.json for per-URL reasons.")
+
+if __name__ == "__main__":
+    main()
