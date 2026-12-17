@@ -8,7 +8,8 @@
     "./peer-channel": "./src/peer-channel.js",
     "./session-cipher": "./src/session-cipher.js",
     "./pairing": "./src/pairing.js",
-    "./pairing-handshake": "./src/pairing-handshake.js"
+    "./pairing-handshake": "./src/pairing-handshake.js",
+    "./persistent-replica": "./src/persistent-replica.js"
   },
   "dependencies": { "@am/domain": "0.1.0" }
 }

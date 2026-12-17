@@ -140,7 +140,7 @@ export class PeerChannel {
     this.#incoming.delete(message.batchId);
     try {
       const operations = JSON.parse(transfer.parts.join(""));
-      const result = this.#replica.applyBatch(operations);
+      const result = await this.#replica.applyBatch(operations);
       void this.#send({ protocol: PROTOCOL, type: "ack", batchId: message.batchId, result }).catch(() => {});
     } catch (error) {
       void this.#send({
