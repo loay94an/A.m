@@ -15,7 +15,7 @@ javascript:(()=>{const s=document.createElement('script');s.src='https://raw.git
 ```
 
 3. Volte à página do site e execute o favorito. Em alguns navegadores Android, digite o nome do favorito na barra de endereços e selecione-o.
-4. Aguarde o indicador terminar e o arquivo `marlene-mukai-captura-browser.zip` ser salvo.
+4. Aguarde o indicador terminar e o arquivo `marlene-mukai-captura-browser.zip` ser salvo. Repita a execução no segundo domínio; mantenha os dois ZIPs separados até a deduplicação, preservando em cada registro o domínio e a URL de origem.
 5. Envie o ZIP nesta conversa para inspeção e montagem do pacote final.
 
 ## Padrão de coleta de cada modelo
@@ -37,7 +37,7 @@ Se o molde estiver publicado como um PDF de várias páginas, preservar o PDF co
 
 - API REST pública do WordPress com paginação de artigos publicados (limite de 1.200).
 - Fallback por `wp-sitemap.xml`, `sitemap_index.xml` e sitemaps de posts.
-- Fallback final por páginas públicas de índice.
+- Fallback final por páginas públicas de índice, incluindo `/?p=cal` no segundo domínio oficial.\n- Se `fetch` for bloqueado, tenta abrir a página em um `iframe` same-origin e ler o DOM renderizado pelo próprio navegador; se houver desafio/CAPTCHA, registra falha e não tenta contorná-lo.\n- Captura e enfileira links de artigos encontrados nos cartões de índice para tentar recuperar o conteúdo completo, não apenas as miniaturas.
 - Novo modo de recuperação: captura diretamente do DOM já renderizado os cartões, imagens e links visíveis do índice antes de depender do fetch de cada artigo. Assim, mesmo que a leitura de artigos retorne erro, os recursos efetivamente exibidos no navegador podem ser preservados como material parcial, identificados separadamente no relatório.
 - Captura de imagens em `src`, `data-src`, `data-lazy-src`, `data-original`, `srcset` e `data-srcset`, além de imagens destacadas do WordPress.
 - Captura também links diretos para imagens em resolução maior, imagens de fundo CSS e PDFs incorporados em `iframe`, `embed` ou `object`, além de links PDF comuns.
