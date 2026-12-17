@@ -32,7 +32,10 @@ def local_asset(raw: str, page: Path, root: Path) -> Path | None:
     raw_path = unquote(parsed.path if parsed.scheme == "file" else raw.split("#")[0].split("?")[0])
     if not raw_path:
         return None
-    candidate = (page.parent / raw_path).resolve() if not Path(raw_path).is_absolute() else Path(raw_path).resolve()
+    # A leading slash in saved HTML is usually a site-root URL, not a
+    # filesystem-root path. Resolve it under the saved input directory.
+    relative = raw_path.lstrip("/\\\\")
+    candidate = (root / relative).resolve() if raw_path.startswith("/") else (page.parent / relative).resolve()
     try:
         candidate.relative_to(root.resolve())
     except ValueError:
