@@ -27,26 +27,38 @@ async def main():
         browser=await p.chromium.launch(headless=True)
         context=await browser.new_context(locale="pt-BR", viewport={"width":1440,"height":1000},
             user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36")
-        page=await context.new_page(); page.set_default_timeout(18000)
-        # Crawl the full public category pagination, not just the first page.
+        # Crawl archive pages concurrently with isolated browser pages.
         archive_urls=[f"{SITE}/category/molde/page/{n}/" for n in range(1,65)]
         archive_urls += [f"{SITE}/category/modelagem/page/{n}/" for n in range(1,72)]
-        for n, url in enumerate(archive_urls,1):
-            try:
-                response=await page.goto(url,wait_until="domcontentloaded",timeout=35000)
-                if not response or response.status!=200:
-                    errors.append({"url":url,"status":response.status if response else None}); continue
-                body=(await page.locator("body").inner_text())[:4000]
-                if re.search(r"captcha|verify you are human|checking your browser",body,re.I):
-                    errors.append({"url":url,"error":"challenge detected; stopped without bypass"}); break
-                links=await page.locator("article a[href], .type-post a[href], .post a[href]").evaluate_all(
-                    "els => els.map(a=>({href:a.href,title:(a.innerText||a.getAttribute('title')||'').trim()}))")
-                for item in links:
-                    u=item["href"].split("#")[0]
-                    if urlparse(u).netloc.endswith("marlenemukai.com.br") and u not in seen and not re.search(r"/(category|tag|author|page)/",urlparse(u).path):
-                        seen.add(u)
-                if n%10==0: print(f"[ARCHIVES] {n}/{len(archive_urls)} pages; unique links={len(seen)}",flush=True)
-            except Exception as e: errors.append({"url":url,"error":str(e)[:180]})
+        sem=asyncio.Semaphore(6)
+        async def crawl_archive(url):
+            async with sem:
+                tab=await context.new_page()
+                tab.set_default_timeout(18000)
+                try:
+                    response=await tab.goto(url,wait_until="domcontentloaded",timeout=35000)
+                    if not response or response.status!=200:
+                        return url, [], {"url":url,"status":response.status if response else None}
+                    body=(await tab.locator("body").inner_text())[:4000]
+                    if re.search(r"captcha|verify you are human|checking your browser",body,re.I):
+                        return url, [], {"url":url,"error":"challenge detected; stopped without bypass"}
+                    links=await tab.locator("article a[href], .type-post a[href], .post a[href]").evaluate_all(
+                        "els => els.map(a=>({href:a.href,title:(a.innerText||a.getAttribute('title')||'').trim()}))")
+                    return url, links, None
+                except Exception as e:
+                    return url, [], {"url":url,"error":str(e)[:180]}
+                finally:
+                    await tab.close()
+        results=await asyncio.gather(*(crawl_archive(u) for u in archive_urls))
+        for n,(archive_url,links,error) in enumerate(results,1):
+            if error: errors.append(error)
+            for item in links:
+                u=item["href"].split("#")[0]
+                if urlparse(u).netloc.endswith("marlenemukai.com.br") and u not in seen and not re.search(r"/(category|tag|author|page)/",urlparse(u).path):
+                    seen.add(u)
+            if n%15==0: print(f"[ARCHIVES] {n}/{len(archive_urls)} pages; unique links={len(seen)}",flush=True)
+        page=await context.new_page()
+        page.set_default_timeout(18000)
         urls=sorted(seen)
         print(f"[DISCOVERY] unique article URLs={len(urls)}",flush=True)
         for i,u in enumerate(urls,1):
