@@ -1,16 +1,17 @@
 # Current status — 2026-12-17
 
 ## Completed
-- Fixed the malformed HTTP header dictionary in the downloader.
-- Expanded discovery to five public archives: `modelagem-gratuita`, `molde-gratuito`, `tutorial-de-modelagem`, `modelagem-infantil`, and `category/modelagem`.
-- Added offline unit tests for slug normalization, garment classification, and extraction of image/original-PDF links.
-- Separated offline code validation from live website access checks.
+- Fixed the downloader's malformed HTTP header dictionary and expanded archive discovery.
+- Added offline unit tests for core parsing/classification helpers.
+- Added `scripts/import_saved_pages.py`: offline import of user-saved HTML pages and local media, classification, original-PDF/image verification, reference PDF generation, SHA-256 inventory, JSON/CSV catalogs, ZIP creation, and ZIP integrity check.
+- Updated the usage guide with the offline import workflow.
 
-## Verification
-- Offline GitHub Actions workflow: **passed** on commit `1d1cdcfa34c360ac2c16418792e57f64d7dc00e5`.
-- Live download smoke test: **blocked**. GitHub Actions received HTTP 403 from all five public archive URLs.
-- No source images or original PDFs were downloaded by the runner.
-- No archive ZIP has been generated. Do not label the project complete until actual source files are obtained and the ZIP is inspected.
+## Verification and limitations
+- Earlier offline GitHub Actions tests passed on commit `1d1cdcfa34c360ac2c16418792e57f64d7dc00e5`.
+- The live downloader was blocked with HTTP 403 on all five archive URLs from GitHub Actions.
+- No original site images/PDFs have been retrieved by the runner; no real pattern ZIP is available yet.
+- The new offline importer has been added but still requires execution against a real folder of browser-saved pages/media before its output can be called complete.
+- Reference PDFs are image-preserving print references; physical 1:1 scale is not verified.
 
-## Next permitted route
-Use source pages/files that the site owner makes publicly accessible to the user or that the user supplies. Do not attempt to evade the site's access controls. Once the original pages or media are available through an authorized route, run the downloader, verify each saved image/PDF, and package the categorized archive.
+## Next step
+Provide or place saved public HTML pages and their accompanying media in one folder, then run the offline importer. Do not bypass logins, paywalls, anti-bot controls, or other access restrictions.
