@@ -164,3 +164,5 @@ def main():
   if bad: raise RuntimeError(f"ZIP integrity error: {bad}")
  print(f"[DONE] models={len(records)} images={sum(x['image_count'] for x in records)} pdfs={sum(bool(x['pdf']) for x in records)} zip={zip_path.stat().st_size} bytes",flush=True)
 if __name__=="__main__":main()
+
+# Workflow trigger: bulk original-image download pipeline.
