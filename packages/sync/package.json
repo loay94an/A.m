@@ -1,0 +1,8 @@
+{
+  "name": "@am/sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/replica.js",
+  "dependencies": { "@am/domain": "0.1.0" }
+}
