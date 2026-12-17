@@ -16,10 +16,13 @@ function parsePayload(qrText, now) {
  let payload; try { payload = JSON.parse(decodeText(encoded)); } catch { throw new TypeError("Malformed AM pairing QR code"); }
  if (!payload || payload.version !== 1 || typeof payload.inviteId !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(payload.inviteId)) throw new TypeError("Unsupported AM pairing invitation");
  validateDeviceId(payload.deviceId);
- const sessionId = fromBase64Url(payload.sessionId); const pairingSecret = fromBase64Url(payload.secret);
- if (sessionId.byteLength !== 16 || pairingSecret.byteLength !== 32) throw new TypeError("Invalid AM pairing key material");
  if (!Number.isSafeInteger(payload.expiresAt) || payload.expiresAt <= now) throw new Error("AM pairing invitation has expired");
  if (payload.expiresAt - now > MAX_TTL_MS) throw new Error("AM pairing invitation expiry is invalid");
+ const sessionId = fromBase64Url(payload.sessionId); const pairingSecret = fromBase64Url(payload.secret);
+ if (sessionId.byteLength !== 16 || pairingSecret.byteLength !== 32) {
+  pairingSecret.fill(0);
+  throw new TypeError("Invalid AM pairing key material");
+ }
  return { ...payload, sessionId, pairingSecret };
 }
 /** QR text is a bearer secret: show only to the intended nearby device; never log or persist it. */
@@ -50,7 +53,11 @@ export async function createPairingOffer({ deviceId, now = Date.now(), ttlMs = D
 }
 export async function acceptPairingQr(qrText, { deviceId, now = Date.now() } = {}) {
  validateDeviceId(deviceId); if (!Number.isSafeInteger(now) || now < 0) throw new TypeError("now must be a valid timestamp");
- const payload = parsePayload(qrText, now); if (payload.deviceId === deviceId) throw new Error("A device cannot pair with itself");
+ const payload = parsePayload(qrText, now);
+ if (payload.deviceId === deviceId) {
+  payload.pairingSecret.fill(0);
+  throw new Error("A device cannot pair with itself");
+ }
  let cipher;
  try { cipher = await PeerSessionCipher.create({ pairingSecret: payload.pairingSecret, sessionId: payload.sessionId, role: "responder" }); }
  finally { payload.pairingSecret.fill(0); }
