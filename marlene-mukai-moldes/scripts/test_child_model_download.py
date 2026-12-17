@@ -77,7 +77,7 @@ soup = BeautifulSoup(page_html or "", "html.parser")
 if markdown:
     # Convert image Markdown from the public reader into image nodes so the same
     # strict alt-text filtering is applied as for the original HTML.
-    for alt, src in re.findall(r"!\\[([^\\]]*)\\]\\((https?://[^ )]+)(?:\\s+[^)]*)?\\)", markdown):
+    for alt, src in re.findall(r"!\[([^\]]*)\]\((https?://[^ )]+)(?:\s+[^)]*)?\)", markdown):
         tag = soup.new_tag("img", src=src, alt=alt)
         soup.append(tag)
 article = soup.find("article") or soup.find("main") or soup
