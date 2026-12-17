@@ -44,7 +44,14 @@ def local_asset(raw: str, page: Path, root: Path) -> Path | None:
         return candidate
     # Browsers sometimes save assets in a sibling folder or rewrite URL paths.
     matches = list(root.rglob(Path(raw_path).name))
-    return matches[0] if len(matches) == 1 and matches[0].is_file() else None
+    if len(matches) == 1 and matches[0].is_file():
+        resolved = matches[0].resolve()
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError:
+            return None
+        return resolved
+    return None
 
 
 def extract_local_assets(body: BeautifulSoup, page: Path, root: Path):
