@@ -41,6 +41,10 @@ jobs:
           else
             python marlene-mukai-moldes/scripts/archive_free_patterns.py --output marlene-mukai-moldes/output --max-posts "$MAX_POSTS"
           fi
+      - name: Install Chromium for screenshot capture
+        run: python -m playwright install --with-deps chromium
+      - name: Capture article and pattern screenshots in Chromium
+        run: python marlene-mukai-moldes/scripts/capture_patterns_screenshots.py
       - name: Package ZIP
         run: |
           cd marlene-mukai-moldes/output
