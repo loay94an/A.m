@@ -38,6 +38,7 @@ Se o molde estiver publicado como um PDF de várias páginas, preservar o PDF co
 - API REST pública do WordPress com paginação de artigos publicados (limite de 1.200).
 - Fallback por `wp-sitemap.xml`, `sitemap_index.xml` e sitemaps de posts.
 - Fallback final por páginas públicas de índice.
+- Novo modo de recuperação: captura diretamente do DOM já renderizado os cartões, imagens e links visíveis do índice antes de depender do fetch de cada artigo. Assim, mesmo que a leitura de artigos retorne erro, os recursos efetivamente exibidos no navegador podem ser preservados como material parcial, identificados separadamente no relatório.
 - Captura de imagens em `src`, `data-src`, `data-lazy-src`, `data-original`, `srcset` e `data-srcset`, além de imagens destacadas do WordPress.
 - Captura também links diretos para imagens em resolução maior, imagens de fundo CSS e PDFs incorporados em `iframe`, `embed` ou `object`, além de links PDF comuns.
 - Mantém o PDF original integral como arquivo principal quando publicado; imagens de capa não substituem páginas internas do molde.
