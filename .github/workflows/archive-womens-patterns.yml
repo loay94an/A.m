@@ -21,13 +21,34 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install playwright pillow reportlab pypdf
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
-      - name: Crawl all women's pattern archive pages
+        run: python -m pip install requests beautifulsoup4 lxml pillow reportlab pypdf
+      - name: Crawl public women's pattern pages
         run: python marlene-mukai-moldes/scripts/archive_womens_patterns.py
+      - name: Verify captured model catalog
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("women-pattern-archive/summary.json")
+          s=json.loads(p.read_text(encoding="utf-8"))
+          print("Collection audit:", json.dumps(s, ensure_ascii=False))
+          assert s["models_accepted"] > 0, "No verified women's models captured"
+          assert s["images"] >= s["models_accepted"] * 2, "Image validation failed"
+          PY
       - name: Merge all models into one ordered PDF
         run: python marlene-mukai-moldes/scripts/merge_womens_pdfs.py
+      - name: Verify final PDF
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from pypdf import PdfReader
+          p=Path("Marlene_Mukai_Modelos_Femininos.pdf")
+          assert p.is_file() and p.stat().st_size > 10000, "Final PDF missing or unexpectedly small"
+          r=PdfReader(str(p), strict=False)
+          assert len(r.pages) >= 2, "Final PDF has too few pages"
+          assert len(r.outline) > 0, "Category/model bookmarks missing"
+          print(f"FINAL VERIFIED: pages={len(r.pages)} bytes={p.stat().st_size}")
+          PY
       - name: Upload single PDF only
         uses: actions/upload-artifact@v4
         with:
