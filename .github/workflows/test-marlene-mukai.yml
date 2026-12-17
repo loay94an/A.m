@@ -1,0 +1,43 @@
+name: Test Marlene Mukai archive tools
+
+on:
+  push:
+    branches:
+      - marlene-mukai-archive
+    paths:
+      - "marlene-mukai-moldes/**"
+      - ".github/workflows/test-marlene-mukai.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check browser capture JavaScript syntax
+        run: node --check marlene-mukai-moldes/browser-capture/capture.js
+      - name: Install dependencies
+        run: python -m pip install -r marlene-mukai-moldes/requirements.txt
+      - name: Compile Python tools
+        run: |
+          python -m py_compile marlene-mukai-moldes/scripts/archive_free_patterns.py
+          python -m py_compile marlene-mukai-moldes/scripts/import_saved_pages.py
+      - name: Test local asset resolution
+        env:
+          PYTHONPATH: marlene-mukai-moldes/tests
+        run: python -m unittest test_import_saved_pages.OfflineImportTest.test_local_asset_resolves_only_inside_input_root -v
+      - name: Test end-to-end ZIP creation
+        env:
+          PYTHONPATH: marlene-mukai-moldes/tests
+        run: python -m unittest test_import_saved_pages.OfflineImportTest.test_end_to_end_saved_page_creates_catalog_and_valid_zip -v
+      - name: Run all offline tests
+        run: python -m unittest discover -s marlene-mukai-moldes/tests -v
