@@ -85,6 +85,28 @@ export class IndexedDbAdapter {
     return this.#run("readwrite", (store) => store.put(value, key));
   }
 
+  async compareAndSwap(key, expectedRevision, value) {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError("expectedRevision must be a non-negative integer");
+    const db = await this.#database();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(this.storeName, "readwrite");
+      const store = transaction.objectStore(this.storeName);
+      const request = store.get(key);
+      let committed = false;
+      request.onsuccess = () => {
+        const actualRevision = request.result?.revision ?? 0;
+        if (actualRevision === expectedRevision) {
+          store.put(value, key);
+          committed = true;
+        }
+      };
+      request.onerror = () => reject(request.error ?? new Error("Unable to read registry revision"));
+      transaction.oncomplete = () => resolve(committed);
+      transaction.onerror = () => reject(transaction.error ?? new Error("Registry transaction failed"));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Registry transaction aborted"));
+    });
+  }
+
   close() {
     if (this.databasePromise) {
       this.databasePromise.then((db) => db.close()).catch(() => {});
