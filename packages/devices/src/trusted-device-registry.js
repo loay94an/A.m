@@ -33,17 +33,18 @@ export class TrustedDeviceRegistry {
     }
     throw new Error("Trusted-device registry changed concurrently; retry the operation");
   }
-  async register({ deviceId, displayName, role = "staff", inviteId, now = Date.now(), mutuallyConfirmed = false }) {
+  async register({ deviceId, displayName, role = "staff", inviteId, publicKeyJwk, now = Date.now(), mutuallyConfirmed = false }) {
     validateDeviceId(deviceId); validateTimestamp(now);
     if (typeof displayName !== "string" || !displayName.trim() || displayName.length > 80) throw new TypeError("A device display name (1-80 characters) is required");
     if (!["owner", "manager", "accountant", "cashier", "inventory", "staff"].includes(role)) throw new TypeError("Unknown AM role");
     if (typeof inviteId !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(inviteId)) throw new TypeError("A valid invitation ID is required");
     if (mutuallyConfirmed !== true) throw new Error("Both devices must complete the verified pairing handshake first");
+    if (!publicKeyJwk || publicKeyJwk.kty !== "EC" || publicKeyJwk.crv !== "P-256" || typeof publicKeyJwk.x !== "string" || typeof publicKeyJwk.y !== "string") throw new TypeError("A verified P-256 device identity key is required");
     return this.#mutate((state) => {
       if (state.consumedInviteIds.includes(inviteId)) throw new Error("Pairing invitation was already consumed");
       if (state.devices.some((item) => item.deviceId === deviceId && !item.revokedAt)) throw new Error("Device is already trusted");
       state.devices = state.devices.filter((item) => item.deviceId !== deviceId);
-      const record = { deviceId, displayName: displayName.trim(), role, trustedAt: now, lastSeenAt: now, revokedAt: null };
+      const record = { deviceId, displayName: displayName.trim(), role, publicKeyJwk: { ...publicKeyJwk }, trustedAt: now, lastSeenAt: now, revokedAt: null };
       state.devices.push(record); state.consumedInviteIds.push(inviteId);
       return Object.freeze({ ...record });
     });

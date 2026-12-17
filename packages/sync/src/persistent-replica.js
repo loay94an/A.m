@@ -9,8 +9,9 @@ export class PersistentReplica {
   #replica;
   #journal;
   #queue = Promise.resolve();
+  #verifyOperation;
 
-  constructor({ replica = new Replica(), journal }) {
+  constructor({ replica = new Replica(), journal, verifyOperation }) {
     if (!replica || typeof replica.applyBatch !== "function" || typeof replica.exportOperations !== "function") {
       throw new TypeError("A compatible in-memory replica is required");
     }
@@ -19,6 +20,7 @@ export class PersistentReplica {
     }
     this.#replica = replica;
     this.#journal = journal;
+    this.#verifyOperation = verifyOperation;
   }
 
   get size() { return this.#replica.size; }
@@ -28,6 +30,12 @@ export class PersistentReplica {
       const candidate = new Replica();
       candidate.applyBatch(this.#replica.exportOperations());
       candidate.applyBatch(operations);
+      for (const operation of operations) {
+        if (operation.kind === "device.revocation" &&
+            (typeof this.#verifyOperation !== "function" || await this.#verifyOperation(operation) !== true)) {
+          throw new Error("Unverified device revocation operation");
+        }
+      }
       await this.#journal.appendBatch(operations);
       return this.#replica.applyBatch(operations);
     });

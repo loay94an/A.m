@@ -83,16 +83,20 @@ export class DomainKeyring {
     throw new Error("Keyring changed concurrently; retry the operation");
   }
 
-  async rotate(domain) {
+  async rotate(domain, { rotationId } = {}) {
     validateDomain(domain);
     return this.#mutate((state) => {
       const item = state.domains[domain];
       if (!item) throw new Error("Unknown data domain: " + domain);
+      if (rotationId !== undefined && (typeof rotationId !== "string" || !rotationId.trim())) throw new TypeError("rotationId must be a non-empty string");
+      item.rotationEvents ??= [];
+      if (rotationId && item.rotationEvents.includes(rotationId)) return item.currentKeyId;
       const versions = Object.keys(item.keys).map((id) => Number(id.slice(1))).filter(Number.isSafeInteger);
       const nextVersion = Math.max(0, ...versions) + 1;
       const keyId = "v" + nextVersion;
       const raw = cryptoApi().getRandomValues(new Uint8Array(32));
       item.keys[keyId] = encode(raw); raw.fill(0); item.currentKeyId = keyId;
+      if (rotationId) item.rotationEvents.push(rotationId);
       return keyId;
     });
   }

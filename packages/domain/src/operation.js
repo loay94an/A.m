@@ -1,4 +1,4 @@
-const KINDS = new Set(["inventory.movement", "ledger.posting"]);
+const KINDS = new Set(["inventory.movement", "ledger.posting", "device.revocation"]);
 
 export function stableStringify(value) {
   if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
@@ -31,6 +31,15 @@ export function validateOperation(operation) {
     if (!Number.isSafeInteger(p.quantityDelta) || p.quantityDelta === 0) {
       throw new TypeError("quantityDelta must be a non-zero safe integer");
     }
+  }
+
+  if (operation.kind === "device.revocation") {
+    if (typeof p.targetDeviceId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(p.targetDeviceId)) throw new TypeError("targetDeviceId is required");
+    if (p.targetDeviceId === operation.deviceId) throw new TypeError("A device cannot revoke itself");
+    if (p.issuerRole !== "owner") throw new TypeError("Only an owner may issue a device revocation");
+    if (!Number.isSafeInteger(p.issuedAt) || p.issuedAt < 0) throw new TypeError("issuedAt must be a valid timestamp");
+    if (typeof p.reason !== "string" || !p.reason.trim() || p.reason.length > 200) throw new TypeError("A revocation reason (1-200 characters) is required");
+    if (typeof p.signature !== "string" || !/^[A-Za-z0-9+/]{80,100}={0,2}$/.test(p.signature)) throw new TypeError("A valid device revocation signature is required");
   }
 
   if (operation.kind === "ledger.posting") {

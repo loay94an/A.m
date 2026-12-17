@@ -60,3 +60,22 @@ test("restore rehydrates the in-memory replica from the durable journal", async 
   assert.equal(result.inserted, 2);
   assert.equal(replica.inventoryBalance("coffee"), 9);
 });
+
+test("persistent replica refuses unsigned or unverified revocation operations", async () => {
+  const journal = new MemoryJournal();
+  const replica = new PersistentReplica({ journal });
+  const revocation = {
+    opId: "rev-1", deviceId: "owner-phone", sequence: 1,
+    kind: "device.revocation", createdAt: "2026-12-18T00:00:00.000Z",
+    payload: {
+      targetDeviceId: "lost-phone", issuerRole: "owner", issuedAt: 1000,
+      reason: "Lost device", signature: "A".repeat(88)
+    }
+  };
+  await assert.rejects(replica.applyBatch([revocation]), /Unverified/);
+  assert.equal(journal.operations.size, 0);
+  const verifiedReplica = new PersistentReplica({ journal, verifyOperation: async () => true });
+  const result = await verifiedReplica.applyBatch([revocation]);
+  assert.equal(result.inserted, 1);
+  assert.equal(journal.operations.size, 1);
+});

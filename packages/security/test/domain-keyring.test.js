@@ -47,3 +47,12 @@ test("unknown domains and conflicting key IDs fail closed", async () => {
   const key = await keyring.exportKey("sales");
   await assert.rejects(keyring.importKey({ ...key, rawKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }), /collision/);
 });
+
+test("the same revocation rotation ID cannot rotate a domain twice", async () => {
+  const adapter = new AtomicAdapter();
+  const keyring = await new DomainKeyring({ adapter, passphrase }).initialize(["sales"]);
+  const first = await keyring.rotate("sales", { rotationId: "revocation-op-1" });
+  const replay = await keyring.rotate("sales", { rotationId: "revocation-op-1" });
+  assert.equal(replay, first);
+  assert.equal(keyring.currentKeyId("sales"), first);
+});
