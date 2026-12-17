@@ -53,7 +53,7 @@ def discover():
             # producing thousands of non-article URLs and zero pattern models.
             post_maps = [
                 loc for loc in locs
-                if re.search(r"(?:wp-sitemap-posts-post-\\d+|post-sitemap(?:-\\d+)?)\\.xml(?:$|\\?)", urlparse(loc).path, re.I)
+                if re.search(r"(?:wp-sitemap-posts-post-\d+|post-sitemap(?:-\d+)?)\.xml(?:$|\?)", urlparse(loc).path, re.I)
             ]
             for loc in post_maps:
                 child, _ = get(loc)
@@ -62,7 +62,7 @@ def discover():
                     urls.extend(x.get_text(strip=True) for x in cs.find_all("loc"))
         else:
             # A direct post sitemap is safe; reject other sitemap types.
-            if re.search(r"(?:wp-sitemap-posts-post-\\d+|post-sitemap(?:-\\d+)?)\\.xml(?:$|\\?)", urlparse(sm).path, re.I):
+            if re.search(r"(?:wp-sitemap-posts-post-\d+|post-sitemap(?:-\d+)?)\.xml(?:$|\?)", urlparse(sm).path, re.I):
                 urls.extend(locs)
         if urls:
             break
