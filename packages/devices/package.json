@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/trusted-device-registry.js",
-  "dependencies": { "@am/security": "0.1.0" }
+  "exports": {
+    ".": "./src/trusted-device-registry.js",
+    "./identity": "./src/device-identity.js",
+    "./revocation": "./src/device-revocation.js"
+  },
+  "dependencies": { "@am/security": "0.1.0", "@am/domain": "0.1.0" }
 }

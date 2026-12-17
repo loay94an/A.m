@@ -1,4 +1,5 @@
 const PROTOCOL = "am-pair-handshake-v1";
+import { stableStringify } from "@am/domain";
 const encoder = new TextEncoder();
 function listen(target, type, handler) {
   if (typeof target.addEventListener === "function") target.addEventListener(type, handler);
@@ -14,7 +15,7 @@ function randomNonce() {
 }
 async function shortAuthenticationCode(inviteId, a, b) {
   const ordered = a.deviceId.localeCompare(b.deviceId) <= 0 ? [a, b] : [b, a];
-  const transcript = [inviteId, ordered[0].deviceId, ordered[0].nonce, ordered[1].deviceId, ordered[1].nonce].join("|");
+  const transcript = stableStringify({ inviteId, peers: ordered.map((peer) => ({ deviceId: peer.deviceId, nonce: peer.nonce, publicKeyJwk: peer.publicKeyJwk })) });
   const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(transcript)));
   const value = new DataView(digest.buffer).getUint32(0, false) % 1_000_000;
   return String(value).padStart(6, "0");
@@ -22,22 +23,23 @@ async function shortAuthenticationCode(inviteId, a, b) {
 /** Both devices must compare the same six-digit code in person and approve it. */
 export class PairingHandshake {
   #channel; #cipher; #deviceId; #expectedPeerDeviceId; #inviteId; #verifyPeer;
-  #nonce = randomNonce(); #peerNonce = null; #peerDeviceId = null; #code = null;
+  #nonce = randomNonce(); #peerNonce = null; #peerDeviceId = null; #peerPublicKeyJwk = null; #code = null; #identityPublicKeyJwk;
   #localAccepted = false; #remoteAccepted = false; #verifyStarted = false;
   #started = false; #settled = false; #queue = Promise.resolve(); #timeoutMs = 30_000;
   #timer = null; #resolve; #reject; #promise;
-  constructor({ channel, cipher, deviceId, expectedPeerDeviceId, inviteId, verifyPeer, timeoutMs = 30_000 }) {
+  constructor({ channel, cipher, deviceId, expectedPeerDeviceId, inviteId, identityPublicKeyJwk, verifyPeer, timeoutMs = 30_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
     if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("A secure session cipher is required");
     for (const [name, value] of Object.entries({ deviceId, expectedPeerDeviceId, inviteId })) {
       if (typeof value !== "string" || !value.trim()) throw new TypeError(name + " is required");
     }
     if (deviceId === expectedPeerDeviceId) throw new TypeError("A device cannot pair with itself");
+    if (!identityPublicKeyJwk || identityPublicKeyJwk.kty !== "EC" || identityPublicKeyJwk.crv !== "P-256" || typeof identityPublicKeyJwk.x !== "string" || typeof identityPublicKeyJwk.y !== "string") throw new TypeError("A P-256 device identity public key is required");
     if (typeof verifyPeer !== "function") throw new TypeError("A user confirmation callback is required");
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) throw new RangeError("timeoutMs must be 1-120 seconds");
     this.#channel = channel; this.#cipher = cipher; this.#deviceId = deviceId;
     this.#expectedPeerDeviceId = expectedPeerDeviceId; this.#inviteId = inviteId;
-    this.#verifyPeer = verifyPeer; this.#timeoutMs = timeoutMs;
+    this.#verifyPeer = verifyPeer; this.#timeoutMs = timeoutMs; this.#identityPublicKeyJwk = Object.freeze({ ...identityPublicKeyJwk });
     listen(channel, "message", (event) => {
       const raw = typeof event.data === "string" ? event.data : String(event.data);
       this.#queue = this.#queue.then(() => this.#onMessage(raw)).catch((error) => this.#fail(error));
@@ -50,7 +52,7 @@ export class PairingHandshake {
     this.#started = true;
     this.#promise = new Promise((resolve, reject) => { this.#resolve = resolve; this.#reject = reject; });
     this.#timer = setTimeout(() => this.#fail(new Error("Pairing confirmation timed out")), this.#timeoutMs);
-    this.#send({ type: "hello", deviceId: this.#deviceId, inviteId: this.#inviteId, nonce: this.#nonce }).catch((error) => this.#fail(error));
+    this.#send({ type: "hello", deviceId: this.#deviceId, inviteId: this.#inviteId, nonce: this.#nonce, publicKeyJwk: this.#identityPublicKeyJwk }).catch((error) => this.#fail(error));
     return this.#promise;
   }
   get shortCode() { return this.#code; }
@@ -69,9 +71,11 @@ export class PairingHandshake {
     if (message.inviteId !== this.#inviteId) throw new Error("Pairing invitation mismatch");
     if (message.type === "hello") {
       if (message.deviceId !== this.#expectedPeerDeviceId || typeof message.nonce !== "string" ||
-          !/^[A-Za-z0-9_-]{20,24}$/.test(message.nonce)) throw new Error("Unexpected peer identity or invalid pairing challenge");
+          !/^[A-Za-z0-9_-]{20,24}$/.test(message.nonce) || !message.publicKeyJwk ||
+          message.publicKeyJwk.kty !== "EC" || message.publicKeyJwk.crv !== "P-256" ||
+          typeof message.publicKeyJwk.x !== "string" || typeof message.publicKeyJwk.y !== "string") throw new Error("Unexpected peer identity or invalid pairing challenge");
       if (this.#peerDeviceId && (this.#peerDeviceId !== message.deviceId || this.#peerNonce !== message.nonce)) throw new Error("Conflicting peer pairing challenge");
-      this.#peerDeviceId = message.deviceId; this.#peerNonce = message.nonce;
+      this.#peerDeviceId = message.deviceId; this.#peerNonce = message.nonce; this.#peerPublicKeyJwk = Object.freeze({ ...message.publicKeyJwk });
       await this.#maybeVerify(); return;
     }
     if (message.type === "accept" || message.type === "reject") {
@@ -88,13 +92,14 @@ export class PairingHandshake {
     if (this.#verifyStarted || !this.#peerNonce) return;
     this.#verifyStarted = true;
     this.#code = await shortAuthenticationCode(this.#inviteId,
-      { deviceId: this.#deviceId, nonce: this.#nonce },
-      { deviceId: this.#peerDeviceId, nonce: this.#peerNonce });
+      { deviceId: this.#deviceId, nonce: this.#nonce, publicKeyJwk: this.#identityPublicKeyJwk },
+      { deviceId: this.#peerDeviceId, nonce: this.#peerNonce, publicKeyJwk: this.#peerPublicKeyJwk });
     let accepted = false;
     try {
       accepted = await this.#verifyPeer({
         peerDeviceId: this.#peerDeviceId,
         shortAuthenticationCode: this.#code,
+        publicKeyJwk: this.#peerPublicKeyJwk,
         instruction: "Compare this six-digit code on both physical devices before approving."
       }) === true;
     } catch { accepted = false; }
@@ -110,7 +115,7 @@ export class PairingHandshake {
     if (this.#settled || !this.#localAccepted || !this.#remoteAccepted) return;
     this.#settled = true; clearTimeout(this.#timer);
     this.#resolve(Object.freeze({ localDeviceId: this.#deviceId, peerDeviceId: this.#peerDeviceId,
-      inviteId: this.#inviteId, shortAuthenticationCode: this.#code, mutuallyConfirmed: true }));
+      inviteId: this.#inviteId, shortAuthenticationCode: this.#code, peerPublicKeyJwk: this.#peerPublicKeyJwk, mutuallyConfirmed: true }));
   }
   #fail(error) {
     if (this.#settled) return;
