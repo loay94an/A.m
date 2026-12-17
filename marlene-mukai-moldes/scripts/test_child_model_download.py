@@ -66,7 +66,7 @@ def parse_ddg_images(query):
             if re.search(r"\.(?:jpe?g|png|webp)(?:[?#]|$)",target,re.I):
                 found.append({"url":target,"title":node.get_text(" ",strip=True),"via":"ddg_result"})
     # DDG may expose image URLs in redirect parameters or page metadata.
-    for value in re.findall(r'https?[^"\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
+    for value in re.findall(r'https?[^"\s<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
         found.append({"url":html.unescape(value.replace("\\u0026","&")),"title":"","via":"ddg_embedded"})
     return found
 
@@ -75,7 +75,7 @@ def parse_google_images(query):
     r=request(url, timeout=35)
     found=[]
     if not r: return found
-    for raw in re.findall(r'https?[^"\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
+    for raw in re.findall(r'https?[^"\s<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
         found.append({"url":html.unescape(raw.replace("\\u0026","&")),"title":"","via":"google_images"})
     return found
 
