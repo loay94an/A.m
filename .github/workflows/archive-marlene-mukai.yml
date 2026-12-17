@@ -60,3 +60,5 @@ jobs:
           path: marlene-mukai-moldes/marlene-mukai-free-patterns.zip
           if-no-files-found: error
           retention-days: 30
+
+# Re-run archive with resilient original-image capture and complete image-size coverage.
