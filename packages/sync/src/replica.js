@@ -33,7 +33,7 @@ export class Replica {
   exportOperations() {
     return [...this.#operations.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([fingerprint]) => JSON.parse(fingerprint));
+      .map(([, fingerprint]) => JSON.parse(fingerprint));
   }
 
   inventoryBalance(productId) {
