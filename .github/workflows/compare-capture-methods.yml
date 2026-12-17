@@ -38,8 +38,8 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Run both methods on the same model page
         env:
-          TARGET_URL: ${{ github.event.inputs.target_url || 'https://marlenemukai.com.br/roupaokimono/' }}
-          MODEL_KEYWORD: ${{ github.event.inputs.model_keyword || 'Robe, roupão ou kimono Unisex' }}
+          TARGET_URL: ${{ github.event.inputs.target_url || 'https://marlenemukai.com.br/molde-e-video-vestido-frente-unica/' }}
+          MODEL_KEYWORD: ${{ github.event.inputs.model_keyword || 'vestido frente única lenço' }}
         run: |
           python marlene-mukai-moldes/scripts/compare_capture_methods.py \
             --url "$TARGET_URL" \
