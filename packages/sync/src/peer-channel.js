@@ -1,5 +1,5 @@
 const PROTOCOL = "am-peer-v1";
-const MAX_BATCH_BYTES = 8 * 1024 * 1024;
+const MAX_BATCH_BYTES = 8 *  1024 * 1024;
 
 function listen(target, type, handler) {
   if (typeof target.addEventListener === "function") target.addEventListener(type, handler);
@@ -15,21 +15,28 @@ export class PeerChannel {
   #channel;
   #replica;
   #deviceId;
+  #cipher;
+  #receiveQueue = Promise.resolve();
   #maxFrameChars;
   #pendingAcks = new Map();
   #incoming = new Map();
   #closed = false;
 
-  constructor({ channel, replica, deviceId, maxFrameChars = 12_000 }) {
+  constructor({ channel, replica, deviceId, cipher, maxFrameChars = 12_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
     if (!replica || typeof replica.applyBatch !== "function") throw new TypeError("A replica is required");
     if (typeof deviceId !== "string" || !deviceId.trim()) throw new TypeError("deviceId is required");
+    if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("An authenticated session cipher is required");
     if (!Number.isSafeInteger(maxFrameChars) || maxFrameChars < 256) throw new TypeError("maxFrameChars must be at least 256");
     this.#channel = channel;
     this.#replica = replica;
     this.#deviceId = deviceId;
+    this.#cipher = cipher;
     this.#maxFrameChars = maxFrameChars;
-    listen(channel, "message", (event) => this.#onMessage(typeof event.data === "string" ? event.data : String(event.data)));
+    listen(channel, "message", (event) => {
+      const raw = typeof event.data === "string" ? event.data : String(event.data);
+      this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));
+    });
     listen(channel, "close", () => this.close(new Error("Peer channel closed")));
     listen(channel, "error", () => this.close(new Error("Peer channel error")));
   }
@@ -52,7 +59,9 @@ export class PeerChannel {
           data: json.slice(index * this.#maxFrameChars, (index + 1) * this.#maxFrameChars)
         });
       }
-      return await ack;
+      const result = await ack;
+      if (result && typeof result.error === "string") throw new Error(result.error);
+      return result;
     } finally {
       this.#pendingAcks.delete(batchId);
     }
@@ -69,7 +78,7 @@ export class PeerChannel {
   async #send(message) {
     if (this.#closed) throw new Error("Peer channel is closed");
     if (this.#channel.readyState && this.#channel.readyState !== "open") throw new Error("Peer data channel is not open");
-    const serialized = JSON.stringify(message);
+    const serialized = await this.#cipher.encrypt(JSON.stringify(message));
     if (this.#channel.bufferedAmount > 256 * 1024) {
       await new Promise((resolve, reject) => {
         const onLow = () => { cleanup(); resolve(); };
@@ -87,9 +96,10 @@ export class PeerChannel {
     this.#channel.send(serialized);
   }
 
-  #onMessage(raw) {
+  async #onMessage(raw) {
+    const plaintext = await this.#cipher.decrypt(raw);
     let message;
-    try { message = JSON.parse(raw); } catch { return; }
+    try { message = JSON.parse(plaintext); } catch { throw new Error("Invalid decrypted protocol message"); }
     if (!message || message.protocol !== PROTOCOL || typeof message.type !== "string") return;
     if (message.type === "hello") {
       if (typeof message.deviceId !== "string" || !message.deviceId) return;
