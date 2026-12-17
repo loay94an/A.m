@@ -1,0 +1,19 @@
+name: Check children's offline collector
+on:
+  push:
+    branches: [marlene-mukai-infantil-offline-capture]
+    paths:
+      - "marlene-mukai-moldes/browser-capture/collect-child-site.js"
+      - ".github/workflows/check-child-offline-collector.yml"
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check collector JavaScript syntax
+        run: node --check marlene-mukai-moldes/browser-capture/collect-child-site.js
