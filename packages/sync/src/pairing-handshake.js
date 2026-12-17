@@ -73,7 +73,7 @@ export class PairingHandshake {
       if (message.deviceId !== this.#expectedPeerDeviceId || typeof message.nonce !== "string" ||
           !/^[A-Za-z0-9_-]{20,24}$/.test(message.nonce) || !message.publicKeyJwk ||
           message.publicKeyJwk.kty !== "EC" || message.publicKeyJwk.crv !== "P-256" ||
-          typeof message.publicKeyJwk.x !== "string" || typeof message.publicKeyJwk.y !== "string) throw new Error("Unexpected peer identity or invalid pairing challenge");
+          typeof message.publicKeyJwk.x !== "string" || typeof message.publicKeyJwk.y !== "string") throw new Error("Unexpected peer identity or invalid pairing challenge");
       if (this.#peerDeviceId && (this.#peerDeviceId !== message.deviceId || this.#peerNonce !== message.nonce)) throw new Error("Conflicting peer pairing challenge");
       this.#peerDeviceId = message.deviceId; this.#peerNonce = message.nonce; this.#peerPublicKeyJwk = Object.freeze({ ...message.publicKeyJwk });
       await this.#maybeVerify(); return;
