@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build clean one-model PDFs: model photo as page 1, all pattern-size images after it."""
 from __future__ import annotations
-import json, re
+import json, re, shutil
 from pathlib import Path
 from urllib.parse import urlparse
 from PIL import Image
@@ -80,6 +80,9 @@ def main():
             pdf.save()
             target.unlink(missing_ok=True)
             report.append({"title": rec.get("title", ""), "status": "skipped-invalid-images", "pages": 0})
+    if made:
+        # Remove the old metadata-only/reference PDFs so users see only the new model PDFs.
+        shutil.rmtree(ROOT / "PDF", ignore_errors=True)
     (ROOT / "CATALOGO/pdf-models-report.json").write_text(
         json.dumps({"pdf_count": made, "models": report}, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[PDF MODELS DONE] pdfs={made}; pages={sum(x.get('pages',0) for x in report)}", flush=True)
