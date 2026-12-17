@@ -1,51 +1,33 @@
 # Marlene Mukai — Free Pattern Archive
 
-An isolated project directory for indexing and archiving **publicly accessible free** pattern posts from Marlene Mukai's children's-pattern website.
+This isolated folder supports two routes:
 
-## Scope and safeguards
+1. **Direct public download** using `scripts/archive_free_patterns.py`. It may be blocked by the source host; it never bypasses access controls.
+2. **Offline import** using `scripts/import_saved_pages.py` for pages and media that you have saved through your browser or otherwise obtained with permission.
 
-- Starts from the site's public `modelagem-gratuita` tag archive and follows pagination.
-- Downloads only images linked from posts discovered through that free-pattern archive.
-- Skips posts/pages that clearly indicate paid, subscriber-only, members-only, or purchase access.
-- Preserves downloaded image files and records each source page and original image URL.
-- Creates reference PDFs from images where possible. These PDFs preserve the source image without claiming verified 1:1 print scale.
-- Does not bypass logins, paywalls, anti-bot controls, or access restrictions. Respect the site's terms and copyright; this is for personal archival/reference use, not redistribution.
+## Offline import (works without website access)
 
-## Categories
-
-The downloader classifies each post into one or more folders: blouses, dresses, pants/shorts, skirts, jumpsuits, jackets, baby, sleepwear/lingerie, accessories, or other.
-
-## Run locally
+Save each relevant public pattern post as an HTML file and choose the browser option to save/download its associated images and files. Keep the saved HTML pages and their media together in one folder (subfolders are fine). Then run:
 
 ```bash
 python -m pip install -r requirements.txt
-python scripts/archive_free_patterns.py --output output
+python scripts/import_saved_pages.py --input /path/to/saved-pages --output output --zip marlene-mukai-free-patterns.zip
 ```
 
-Optional limits for a test run:
+The importer works entirely offline. It:
+- reads saved HTML pages and finds local image and PDF references;
+- skips pages containing explicit subscriber-only notices;
+- verifies image files and original PDF signatures;
+- sorts patterns into garment categories;
+- preserves source images and original PDFs, generates clearly-labelled reference PDFs, and writes JSON/CSV catalogs;
+- creates and integrity-checks a ZIP.
 
-```bash
-python scripts/archive_free_patterns.py --output output --max-posts 5
-```
+If your browser saves assets in a separate folder, put that folder under the same input directory. The importer deliberately does not fetch remote URLs referenced by the HTML.
 
-Output layout:
+## Categories
 
-```
-output/
-  01-Blusas/
-  02-Vestidos/
-  03-Calcas-Shorts/
-  04-Saias/
-  05-Macacoes/
-  06-Casacos/
-  07-Bebes/
-  08-Pijamas-Lingerie/
-  09-Acessorios/
-  10-Outros/
-  PDF/
-  CATALOGO/
-```
+- `01-Blusas`, `02-Vestidos`, `03-Calcas-Shorts`, `04-Saias`, `05-Macacoes`
+- `06-Casacos`, `07-Bebes`, `08-Pijamas-Lingerie`, `09-Acessorios`, `10-Outros`
+- `PDF` (reference PDFs), `PDF-ORIGINAL` (original PDFs), `CATALOGO`
 
-## GitHub Actions
-
-The workflow can be run manually or weekly. It uploads the generated archive as a workflow artifact. It does not commit downloaded copyrighted source images back into this repository.
+Generated reference PDFs preserve the source image but **do not guarantee physical 1:1 print scale**. Do not distribute archived copyrighted material; respect the site's terms and rights holders.
