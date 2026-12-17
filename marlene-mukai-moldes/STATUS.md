@@ -22,6 +22,14 @@
 3. Run the offline importer, inspect all files/categories, verify the ZIP, and then report actual pattern counts.
 4. Generate reference PDFs only where no original PDF exists; do not claim 1:1 scale without measurement verification.
 
+
+## Recovery update — 2026-12-17
+- Added rendered-index recovery: when the browser fallback opens a public index page, it now captures image candidates and direct image/PDF links from visible post cards before trying individual article fetches. These entries are labeled as index assets and are not counted as complete patterns.
+- Updated the browser-capture guide to describe this recovery path.
+- Commits: `5e18ad4258a2126c91386b4bef11fc0f53650fc3` (collector), `07ff8ab818a73c76ac6e8e8e782882b6d12fc61f` (guide).
+- A separate public Marlene Mukai domain (`marlenemukai.com.br`) was discovered in web indexing. It is a distinct source and must be catalogued separately if added; do not merge its patterns into the original infantil-site collection without preserving source-domain provenance.
+- No new CI run is currently visible for these commits, and no real-browser ZIP has been produced. The actual download count remains unverified.
+
 ## Important
 - Code changes are committed, but real-site media collection remains unverified until the browser capture ZIP is produced and inspected.
 
