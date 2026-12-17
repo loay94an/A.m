@@ -107,6 +107,81 @@ export class IndexedDbAdapter {
     });
   }
 
+  #strictWriteTransaction(db) {
+    try { return db.transaction(this.storeName, "readwrite", { durability: "strict" }); }
+    catch { return db.transaction(this.storeName, "readwrite"); }
+  }
+
+  async appendBatchIfAbsent(entries) {
+    if (!Array.isArray(entries) || entries.length === 0) throw new TypeError("A non-empty journal batch is required");
+    const keys = new Set();
+    for (const entry of entries) {
+      if (!entry || typeof entry.key !== "string" || !entry.key.startsWith("journal:") ||
+          typeof entry.fingerprint !== "string" || !entry.envelope) throw new TypeError("Invalid encrypted journal entry");
+      if (keys.has(entry.key)) throw new Error("Duplicate operation key in journal batch");
+      keys.add(entry.key);
+    }
+    const db = await this.#database();
+    return new Promise((resolve, reject) => {
+      const transaction = this.#strictWriteTransaction(db);
+      const store = transaction.objectStore(this.storeName);
+      const existing = new Map();
+      let completedReads = 0;
+      let inserted = 0;
+      let collision = null;
+      for (const entry of entries) {
+        const request = store.get(entry.key);
+        request.onsuccess = () => {
+          if (request.result !== undefined) existing.set(entry.key, request.result);
+          completedReads++;
+          if (completedReads !== entries.length) return;
+          for (const candidate of entries) {
+            const prior = existing.get(candidate.key);
+            if (prior && prior.fingerprint !== candidate.fingerprint) {
+              collision = new Error("Operation ID collision: " + candidate.key.slice("journal:".length));
+              transaction.abort();
+              return;
+            }
+          }
+          for (const candidate of entries) {
+            if (!existing.has(candidate.key)) {
+              store.put({ fingerprint: candidate.fingerprint, envelope: candidate.envelope }, candidate.key);
+              inserted++;
+            }
+          }
+        };
+        request.onerror = () => {
+          collision = request.error ?? new Error("Unable to inspect journal operation");
+          transaction.abort();
+        };
+      }
+      transaction.oncomplete = () => resolve({ inserted, duplicates: entries.length - inserted });
+      transaction.onerror = () => reject(collision ?? transaction.error ?? new Error("Journal transaction failed"));
+      transaction.onabort = () => reject(collision ?? transaction.error ?? new Error("Journal transaction aborted"));
+    });
+  }
+
+  async getEntriesByPrefix(prefix) {
+    if (typeof prefix !== "string") throw new TypeError("A key prefix is required");
+    const db = await this.#database();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(this.storeName, "readonly");
+      const store = transaction.objectStore(this.storeName);
+      const keysRequest = store.getAllKeys();
+      const valuesRequest = store.getAll();
+      let keys; let values;
+      keysRequest.onsuccess = () => { keys = keysRequest.result; };
+      valuesRequest.onsuccess = () => { values = valuesRequest.result; };
+      keysRequest.onerror = () => reject(keysRequest.error ?? new Error("Unable to read journal keys"));
+      valuesRequest.onerror = () => reject(valuesRequest.error ?? new Error("Unable to read journal records"));
+      transaction.oncomplete = () => resolve(keys
+        .map((key, index) => ({ key, value: values[index] }))
+        .filter((entry) => typeof entry.key === "string" && entry.key.startsWith(prefix)));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Journal read failed"));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Journal read aborted"));
+    });
+  }
+
   close() {
     if (this.databasePromise) {
       this.databasePromise.then((db) => db.close()).catch(() => {});
