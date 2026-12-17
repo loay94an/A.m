@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PeerChannel } from "../src/peer-channel.js";
+import { PeerSessionCipher } from "../src/session-cipher.js";
 import { Replica } from "../src/replica.js";
 import { createOperation } from "@am/domain";
 
@@ -22,17 +23,56 @@ function pair() {
   return [a, b];
 }
 
+async function ciphers() {
+  const secret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const sessionId = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return Promise.all([
+    PeerSessionCipher.create({ pairingSecret: secret, sessionId, role: "initiator" }),
+    PeerSessionCipher.create({ pairingSecret: secret, sessionId, role: "responder" })
+  ]);
+}
+
 const movement = (opId, quantityDelta) => createOperation({
   opId, deviceId: "device-a", sequence: Number(opId.slice(1)),
   kind: "inventory.movement", payload: { productId: "rice", quantityDelta },
   createdAt: "2026-12-18T00:00:00.000Z"
 });
 
-test("peer transport transfers a batch and acknowledges only after replica apply", async () => {
+test("session cipher encrypts in both directions and rejects tampering", async () => {
+  const [a, b] = await ciphers();
+  const encrypted = await a.encrypt("private business data");
+  assert.notEqual(encrypted, "private business data");
+  assert.equal(await b.decrypt(encrypted), "private business data");
+  const tampered = await a.encrypt("altered");
+  const broken = JSON.parse(tampered);
+  broken.ciphertext = broken.ciphertext.slice(0, -4) + "AAAA";
+  await assert.rejects(b.decrypt(JSON.stringify(broken)));
+});
+
+test("session cipher rejects replayed and out-of-order envelopes", async () => {
+  const [a, b] = await ciphers();
+  const first = await a.encrypt("first");
+  const second = await a.encrypt("second");
+  assert.equal(await b.decrypt(first), "first");
+  await assert.rejects(b.decrypt(first), /replayed/);
+  assert.equal(await b.decrypt(second), "second");
+});
+
+test("different pairing secrets cannot decrypt each other's messages", async () => {
+  const secretA = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const secretB = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const sessionId = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const a = await PeerSessionCipher.create({ pairingSecret: secretA, sessionId, role: "initiator" });
+  const b = await PeerSessionCipher.create({ pairingSecret: secretB, sessionId, role: "responder" });
+  await assert.rejects(b.decrypt(await a.encrypt("secret")));
+});
+
+test("peer transport transfers batches only through encrypted session envelopes", async () => {
   const [a, b] = pair();
-  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left" });
+  const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
   const rightReplica = new Replica();
-  const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right" });
+  const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right", cipher: cipherB });
   await left.announce();
   const result = await left.sendBatch([movement("o1", 7)]);
   assert.equal(result.inserted, 1);
@@ -41,11 +81,12 @@ test("peer transport transfers a batch and acknowledges only after replica apply
   right.close();
 });
 
-test("large batches are split into frames and reassembled", async () => {
+test("large batches are split, encrypted, reassembled, and applied atomically", async () => {
   const [a, b] = pair();
-  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", maxFrameChars: 256 });
+  const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA, maxFrameChars: 256 });
   const replica = new Replica();
-  const right = new PeerChannel({ channel: b, replica, deviceId: "right", maxFrameChars: 256 });
+  const right = new PeerChannel({ channel: b, replica, deviceId: "right", cipher: cipherB, maxFrameChars: 256 });
   const batch = Array.from({ length: 40 }, (_, i) => movement("o" + (i + 1), 1));
   const result = await left.sendBatch(batch);
   assert.equal(result.inserted, 40);
@@ -56,9 +97,10 @@ test("large batches are split into frames and reassembled", async () => {
 
 test("invalid operations are rejected without partially applying a received batch", async () => {
   const [a, b] = pair();
-  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left" });
+  const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
   const rightReplica = new Replica();
-  const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right" });
+  const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right", cipher: cipherB });
   const valid = movement("o1", 5);
   const invalid = { ...movement("o2", 1), payload: { productId: "rice", quantityDelta: 0 } };
   const result = await left.sendBatch([valid, invalid]);
@@ -70,7 +112,8 @@ test("invalid operations are rejected without partially applying a received batc
 
 test("transport rejects oversized batches", async () => {
   const [a, b] = pair();
-  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left" });
+  const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
   const huge = [{ data: "x".repeat(8 * 1024 * 1024) }];
   await assert.rejects(left.sendBatch(huge), /8 MiB/);
   left.close();

@@ -20,16 +20,16 @@ export class PeerChannel {
   #incoming = new Map();
   #closed = false;
 
-  constructor({ channel, replica, deviceId, maxFrameChars = 12_000 }) {
+  constructor({ channel, replica, deviceId, cipher, maxFrameChars = 12_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
     if (!replica || typeof replica.applyBatch !== "function") throw new TypeError("A replica is required");
-    if (typeof deviceId !== "string" || !deviceId.trim()) throw new TypeError("deviceId is required");
+    if (typeof deviceId !== "string" || !deviceId.trim()) throw new TypeError("deviceId is required");\n    if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("An authenticated session cipher is required");
     if (!Number.isSafeInteger(maxFrameChars) || maxFrameChars < 256) throw new TypeError("maxFrameChars must be at least 256");
     this.#channel = channel;
     this.#replica = replica;
     this.#deviceId = deviceId;
     this.#maxFrameChars = maxFrameChars;
-    listen(channel, "message", (event) => this.#onMessage(typeof event.data === "string" ? event.data : String(event.data)));
+    listen(channel, "message", (event) => {\n      const raw = typeof event.data === "string" ? event.data : String(event.data);\n      this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));\n    });
     listen(channel, "close", () => this.close(new Error("Peer channel closed")));
     listen(channel, "error", () => this.close(new Error("Peer channel error")));
   }
@@ -69,7 +69,7 @@ export class PeerChannel {
   async #send(message) {
     if (this.#closed) throw new Error("Peer channel is closed");
     if (this.#channel.readyState && this.#channel.readyState !== "open") throw new Error("Peer data channel is not open");
-    const serialized = JSON.stringify(message);
+    const serialized = await this.#cipher.encrypt(JSON.stringify(message));
     if (this.#channel.bufferedAmount > 256 * 1024) {
       await new Promise((resolve, reject) => {
         const onLow = () => { cleanup(); resolve(); };

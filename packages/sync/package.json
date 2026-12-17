@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/replica.js",
-    "./peer-channel": "./src/peer-channel.js"
+    "./peer-channel": "./src/peer-channel.js",
+    "./session-cipher": "./src/session-cipher.js"
   },
   "dependencies": { "@am/domain": "0.1.0" }
 }
