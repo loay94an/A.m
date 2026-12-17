@@ -18,7 +18,22 @@ javascript:(()=>{const s=document.createElement('script');s.src='https://raw.git
 4. Aguarde o indicador terminar e o arquivo `marlene-mukai-captura-browser.zip` ser salvo.
 5. Envie o ZIP nesta conversa para inspeção e montagem do pacote final.
 
-## O que foi ampliado
+## Padrão de coleta de cada modelo
+
+O PDF enviado como exemplo, **“Roupão, robe ou kimono unissex com gola inteira”**, define o padrão de completude. Um modelo não é considerado coletado apenas por ter sua foto de capa.
+
+Para cada publicação gratuita, reunir em conjunto, sempre que estiverem publicamente disponíveis:
+
+- Foto(s) da peça pronta / imagem de apresentação.
+- Todos os desenhos, diagramas e imagens originais do molde.
+- Todas as páginas e variações de tamanho incluídas no material.
+- Instruções e descrição que acompanham o molde.
+- O PDF original integral, sem substituir suas páginas por uma imagem de capa.
+- Título do modelo, URL exata da publicação e categoria da roupa.
+
+Se o molde estiver publicado como um PDF de várias páginas, preservar o PDF completo como arquivo principal. As imagens individuais da página também devem ser baixadas quando o site as publicar separadamente. Não descartar páginas finais que contenham peças, tamanhos ou instruções relevantes. Não converter nem redesenhar o molde como substituto do original.
+
+## O que o coletor captura
 
 - API REST pública do WordPress com paginação de artigos publicados (limite de 1.200).
 - Fallback por `wp-sitemap.xml`, `sitemap_index.xml` e sitemaps de posts.
@@ -34,14 +49,3 @@ javascript:(()=>{const s=document.createElement('script');s.src='https://raw.git
 - Apenas arquivos de mídia hospedados no mesmo domínio são baixados automaticamente.
 - Um PDF criado posteriormente a partir de imagem é apenas uma referência imprimível. Não se declara escala física 1:1 sem uma medida conhecida e verificação de impressão.
 - A captura depende de executar o favorito no navegador. O GitHub Actions não conseguiu baixar o site diretamente devido a respostas HTTP 403.
-## Objetivo do arquivo (escopo confirmado)
-
-O objetivo principal é **baixar e organizar os desenhos, diagramas e imagens originais dos moldes gratuitos** publicados nas páginas públicas do site. Não é necessário converter cada imagem em um molde PDF em escala 1:1.
-
-Para cada artigo gratuito, preservar quando disponível:
-- imagens do molde em sua melhor resolução publicada (incluindo variantes de `srcset`, lazy-load e imagem destacada);
-- demais imagens explicativas relevantes do artigo;
-- nome do modelo, URL da página e categoria de roupa;
-- PDF original, se houver.
-
-Organizar os arquivos por tipo de roupa e manter um índice que associe cada imagem ao artigo de origem. PDFs de referência derivados de imagens são opcionais e não substituem os desenhos originais.
