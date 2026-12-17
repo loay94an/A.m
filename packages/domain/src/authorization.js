@@ -2,7 +2,7 @@ const ROLE_PERMISSIONS = Object.freeze({
   owner: ["*"],
   manager: ["sales.*", "inventory.*", "purchasing.*", "reports.*", "staff.view", "devices.view", "devices.manage"],
   accountant: ["finance.*", "ledger.*", "reports.financial", "sales.view", "purchasing.view"],
-  cashier: ["sales.create", "sales.view.own", "payments.receive", "cash.shift.open", "cash.shift.close"],
+  cashier: ["sales.create", "sales.view.own", "payments.receive", "cash.shift.open", "cash.shift.close", "inventory.view"],
   inventory: ["inventory.view", "inventory.count", "inventory.adjust", "purchasing.receive"],
   staff: ["profile.view", "profile.edit.own"]
 });

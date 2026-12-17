@@ -49,6 +49,7 @@ export class PeerChannel {
     if (!Array.isArray(operations) || operations.length === 0) throw new TypeError("A non-empty operations batch is required");
     const json = JSON.stringify(operations);
     if (new TextEncoder().encode(json).byteLength > MAX_BATCH_BYTES) throw new RangeError("Batch exceeds the 8 MiB transport limit");
+    if (!this.#ready) throw new Error("Peer channel handshake is not complete");
     const batchId = makeId();
     const chunkCount = Math.ceil(json.length / this.#maxFrameChars);
     const ack = new Promise((resolve, reject) => this.#pendingAcks.set(batchId, { resolve, reject }));

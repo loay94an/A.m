@@ -2,9 +2,15 @@ const PROTOCOL = "am-pair-handshake-v1";
 import { stableStringify } from "@am/domain";
 const encoder = new TextEncoder();
 function listen(target, type, handler) {
-  if (typeof target.addEventListener === "function") target.addEventListener(type, handler);
-  else if (typeof target.on === "function") target.on(type, handler);
-  else throw new TypeError("Data channel must support event listeners");
+  if (typeof target.addEventListener === "function") {
+    target.addEventListener(type, handler);
+    return () => target.removeEventListener?.(type, handler);
+  }
+  if (typeof target.on === "function") {
+    target.on(type, handler);
+    return () => target.off?.(type, handler) ?? target.removeListener?.(type, handler);
+  }
+  throw new TypeError("Data channel must support event listeners");
 }
 function randomNonce() {
   if (!globalThis.crypto?.getRandomValues) throw new Error("Secure randomness is required");
@@ -26,7 +32,7 @@ export class PairingHandshake {
   #nonce = randomNonce(); #peerNonce = null; #peerDeviceId = null; #peerPublicKeyJwk = null; #code = null; #identityPublicKeyJwk;
   #localAccepted = false; #remoteAccepted = false; #verifyStarted = false;
   #started = false; #settled = false; #queue = Promise.resolve(); #timeoutMs = 30_000;
-  #timer = null; #resolve; #reject; #promise;
+  #timer = null; #resolve; #reject; #promise; #cleanup = [];
   constructor({ channel, cipher, deviceId, expectedPeerDeviceId, inviteId, identityPublicKeyJwk, verifyPeer, timeoutMs = 30_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
     if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("A secure session cipher is required");
@@ -40,12 +46,12 @@ export class PairingHandshake {
     this.#channel = channel; this.#cipher = cipher; this.#deviceId = deviceId;
     this.#expectedPeerDeviceId = expectedPeerDeviceId; this.#inviteId = inviteId;
     this.#verifyPeer = verifyPeer; this.#timeoutMs = timeoutMs; this.#identityPublicKeyJwk = Object.freeze({ ...identityPublicKeyJwk });
-    listen(channel, "message", (event) => {
+    this.#cleanup.push(listen(channel, "message", (event) => {
       const raw = typeof event.data === "string" ? event.data : String(event.data);
       this.#queue = this.#queue.then(() => this.#onMessage(raw)).catch((error) => this.#fail(error));
-    });
-    listen(channel, "close", () => this.#fail(new Error("Pairing channel closed")));
-    listen(channel, "error", () => this.#fail(new Error("Pairing channel error")));
+    }));
+    this.#cleanup.push(listen(channel, "close", () => this.#fail(new Error("Pairing channel closed"))));
+    this.#cleanup.push(listen(channel, "error", () => this.#fail(new Error("Pairing channel error"))));
   }
   start() {
     if (this.#started) throw new Error("Pairing handshake has already started");
@@ -113,14 +119,15 @@ export class PairingHandshake {
   }
   #completeIfReady() {
     if (this.#settled || !this.#localAccepted || !this.#remoteAccepted) return;
-    this.#settled = true; clearTimeout(this.#timer);
+    this.#settled = true; clearTimeout(this.#timer); this.#cleanupListeners();
     this.#resolve(Object.freeze({ localDeviceId: this.#deviceId, peerDeviceId: this.#peerDeviceId,
       inviteId: this.#inviteId, shortAuthenticationCode: this.#code, peerPublicKeyJwk: this.#peerPublicKeyJwk, mutuallyConfirmed: true }));
   }
   #fail(error) {
     if (this.#settled) return;
-    this.#settled = true; clearTimeout(this.#timer);
+    this.#settled = true; clearTimeout(this.#timer); this.#cleanupListeners();
     this.#reject?.(error instanceof Error ? error : new Error(String(error)));
   }
+  #cleanupListeners() { for (const cleanup of this.#cleanup.splice(0)) cleanup?.(); }
   close() { this.#fail(new Error("Pairing handshake cancelled")); }
 }
