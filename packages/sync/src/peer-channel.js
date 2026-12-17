@@ -38,6 +38,7 @@ export class PeerChannel {
     this.#cipher = cipher;
     this.#maxFrameChars = maxFrameChars;
     this.#readyPromise = new Promise((resolve, reject) => { this.#readyResolve = resolve; this.#readyReject = reject; });
+    this.#readyPromise.catch(() => {});
     listen(channel, "message", (event) => {
       const raw = typeof event.data === "string" ? event.data : String(event.data);
       this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));
