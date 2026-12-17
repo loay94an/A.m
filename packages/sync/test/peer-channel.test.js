@@ -49,6 +49,15 @@ test("session cipher encrypts in both directions and rejects tampering", async (
   await assert.rejects(b.decrypt(JSON.stringify(broken)));
 });
 
+test("concurrent encrypt and decrypt calls preserve sequence order", async () => {
+  const [a, b] = await ciphers();
+  const envelopes = await Promise.all([
+    a.encrypt("first"), a.encrypt("second"), a.encrypt("third")
+  ]);
+  const plaintexts = await Promise.all(envelopes.map((envelope) => b.decrypt(envelope)));
+  assert.deepEqual(plaintexts, ["first", "second", "third"]);
+});
+
 test("session cipher rejects replayed and out-of-order envelopes", async () => {
   const [a, b] = await ciphers();
   const first = await a.encrypt("first");
@@ -95,7 +104,7 @@ test("large batches are split, encrypted, reassembled, and applied atomically", 
   right.close();
 });
 
-test("invalid operations are rejected without partially applying a received batch", async () => {
+test("invalid operations reject the sender without partially applying a received batch", async () => {
   const [a, b] = pair();
   const [cipherA, cipherB] = await ciphers();
   const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
@@ -103,8 +112,7 @@ test("invalid operations are rejected without partially applying a received batc
   const right = new PeerChannel({ channel: b, replica: rightReplica, deviceId: "right", cipher: cipherB });
   const valid = movement("o1", 5);
   const invalid = { ...movement("o2", 1), payload: { productId: "rice", quantityDelta: 0 } };
-  const result = await left.sendBatch([valid, invalid]);
-  assert.match(result.error, /quantityDelta/);
+  await assert.rejects(left.sendBatch([valid, invalid]), /quantityDelta/);
   assert.equal(rightReplica.size, 0);
   left.close();
   right.close();
@@ -112,7 +120,7 @@ test("invalid operations are rejected without partially applying a received batc
 
 test("transport rejects oversized batches", async () => {
   const [a, b] = pair();
-  const [cipherA, cipherB] = await ciphers();
+  const [cipherA] = await ciphers();
   const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
   const huge = [{ data: "x".repeat(8 * 1024 * 1024) }];
   await assert.rejects(left.sendBatch(huge), /8 MiB/);
