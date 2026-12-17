@@ -8,10 +8,11 @@
 - Rewrites captured image/PDF references to local paths inside the ZIP so the offline importer can associate each saved page with its downloaded files.
 - Tightened subscriber-only filtering to avoid excluding free articles merely because they mention subscriptions.
 - Added Node.js syntax validation for the browser capture script to GitHub Actions.
+- Extended collection to linked full-size images, CSS background images, and embedded PDFs; corrected the CSS URL matcher.
 
 ## Verification
-- Latest full workflow: **run #31 passed** — [GitHub Actions run](https://github.com/loay94an/A.m/actions/runs/50055233827).
-- Passed: browser JavaScript syntax check, Python compilation, local asset path-safety test, end-to-end sample ZIP test, and all offline unit tests.
+- Previous full workflow: **run #31 passed** — [GitHub Actions run](https://github.com/loay94an/A.m/actions/runs/50055233827). This run predates the latest collector enhancements; those enhancements still require a fresh CI run and real-browser verification.
+- Previously passed: browser JavaScript syntax check, Python compilation, local asset path-safety test, end-to-end sample ZIP test, and all offline unit tests. Do not treat these earlier results as validation of the newest changes.
 - The source website's public archive pages are discoverable, but GitHub Actions' direct HTTP requests previously received 403 responses.
 - The browser capture utility has not yet been run in the user's browser. Therefore, no real site images/PDFs have been downloaded into a final archive yet.
 
