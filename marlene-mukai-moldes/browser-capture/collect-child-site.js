@@ -112,8 +112,8 @@
  const join=a=>{const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length;}return o;};
  const local=[],central=[];let offset=0;
  for(const [name,value] of files){const nb=enc.encode(name),data=value instanceof Blob?new Uint8Array(await value.arrayBuffer()):enc.encode(value),sum=crc(data);
-  const head=join([u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(sum),u32(data.length),u32(data.length),u16(nb.length),u16(0),nb]);
-  local.push(head,data);central.push(join([u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(sum),u32(data.length),u32(data.length),u16(nb.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),nb]));offset+=head.length+data.length;
+  const head=join([u32(0x04034b50),u16(20),u16(0x0800),u16(0),u16(0),u16(0),u32(sum),u32(data.length),u32(data.length),u16(nb.length),u16(0),nb]);
+  local.push(head,data);central.push(join([u32(0x02014b50),u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0),u32(sum),u32(data.length),u32(data.length),u16(nb.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),nb]));offset+=head.length+data.length;
  }
  const cd=join(central),end=join([u32(0x06054b50),u16(0),u16(0),u16(central.length),u16(central.length),u32(cd.length),u32(offset),u16(0)]);
  const zip=new Blob([...local,cd,end],{type:"application/zip"}),a=document.createElement("a");a.href=URL.createObjectURL(zip);a.download="Marlene-Mukai-Infantil-Offline.zip";a.click();
