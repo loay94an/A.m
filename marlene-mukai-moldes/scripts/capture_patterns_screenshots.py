@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Capture original model and pattern images only; never save article screenshots or bypass access gates."""
 from __future__ import annotations
+# Image-only output: original image files are retained; article screenshots are intentionally disabled.
 import asyncio, json, re
 from pathlib import Path
 from urllib.parse import urlparse
