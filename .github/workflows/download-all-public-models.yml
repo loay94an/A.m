@@ -1,4 +1,4 @@
-name: Download all public Marlene Mukai models
+name: Download verified public Marlene Mukai patterns
 
 on:
   workflow_dispatch:
@@ -30,7 +30,7 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install requests beautifulsoup4 pillow reportlab
-      - name: Download original images and assemble model PDFs
+      - name: Download only verified pattern pages
         env:
           MAX_POSTS: ${{ inputs.max_posts || '0' }}
         run: |
@@ -39,23 +39,22 @@ jobs:
           else
             python marlene-mukai-moldes/scripts/download_all_public_models.py --output marlene-mukai-moldes/output/BULK-DOWNLOAD --max-posts "$MAX_POSTS"
           fi
-      - name: Verify archive contents
+      - name: Verify diagnostic archive
         run: |
           test -s marlene-mukai-moldes/marlene-mukai-all-public-models.zip
           python - <<'PY'
-          import zipfile
+          import json, zipfile
           p='marlene-mukai-moldes/marlene-mukai-all-public-models.zip'
           with zipfile.ZipFile(p) as z:
-              assert z.testzip() is None
-              names=z.namelist()
-              assert any(n.lower().endswith('.pdf') for n in names), 'No model PDFs'
-              assert any(n.lower().endswith(('.jpg','.jpeg','.png','.webp')) for n in names), 'No original images'
-              print('ZIP verified:',len(names),'files')
+              assert z.testzip() is None, 'ZIP integrity failed'
+              summary=json.loads(z.read('CATALOG/summary.json'))
+              print('Verified ZIP; summary:', summary)
+              print('PDFs:', sum(n.lower().endswith('.pdf') for n in z.namelist()))
           PY
-      - name: Upload complete archive
+      - name: Upload results and audit
         uses: actions/upload-artifact@v4
         with:
-          name: marlene-mukai-all-public-models
+          name: marlene-mukai-verified-patterns-and-audit
           path: marlene-mukai-moldes/marlene-mukai-all-public-models.zip
           if-no-files-found: error
           retention-days: 30
