@@ -10,7 +10,8 @@
     "./pairing": "./src/pairing.js",
     "./pairing-handshake": "./src/pairing-handshake.js",
     "./persistent-replica": "./src/persistent-replica.js",
-    "./replication-tracker": "./src/replication-tracker.js"
+    "./replication-tracker": "./src/replication-tracker.js",
+    "./signaling-client": "./src/signaling-client.js"
   },
   "dependencies": { "@am/domain": "0.1.0" }
 }

@@ -19,6 +19,7 @@
     "@capacitor/android": "^8.0.0",
     "@capacitor/core": "^8.0.0",
     "qrcode": "^1.5.4",
+    "@zxing/browser": "^0.1.5",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
