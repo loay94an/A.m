@@ -26,5 +26,13 @@ jobs:
         run: |
           python -m py_compile marlene-mukai-moldes/scripts/archive_free_patterns.py
           python -m py_compile marlene-mukai-moldes/scripts/import_saved_pages.py
-      - name: Run offline tests
+      - name: Test local asset resolution
+        env:
+          PYTHONPATH: marlene-mukai-moldes/tests
+        run: python -m unittest test_import_saved_pages.OfflineImportTest.test_local_asset_resolves_only_inside_input_root -v
+      - name: Test end-to-end ZIP creation
+        env:
+          PYTHONPATH: marlene-mukai-moldes/tests
+        run: python -m unittest test_import_saved_pages.OfflineImportTest.test_end_to_end_saved_page_creates_catalog_and_valid_zip -v
+      - name: Run all offline tests
         run: python -m unittest discover -s marlene-mukai-moldes/tests -v
