@@ -1,5 +1,5 @@
 const PROTOCOL = "am-peer-v1";
-const MAX_BATCH_BYTES = 8 * 1024 * 1024;
+const MAX_BATCH_BYTES = 8 *  1024 * 1024;
 
 function listen(target, type, handler) {
   if (typeof target.addEventListener === "function") target.addEventListener(type, handler);
@@ -59,7 +59,9 @@ export class PeerChannel {
           data: json.slice(index * this.#maxFrameChars, (index + 1) * this.#maxFrameChars)
         });
       }
-      return await ack;
+      const result = await ack;
+      if (result && typeof result.error === "string") throw new Error(result.error);
+      return result;
     } finally {
       this.#pendingAcks.delete(batchId);
     }

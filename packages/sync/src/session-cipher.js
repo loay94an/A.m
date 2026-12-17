@@ -39,6 +39,8 @@ export class PeerSessionCipher {
   #receivePrefix;
   #sendSequence = 0n;
   #receiveSequence = 0n;
+  #sendQueue = Promise.resolve();
+  #receiveQueue = Promise.resolve();
 
   constructor({ sendKey, receiveKey, sendPrefix, receivePrefix }) {
     this.#sendKey = sendKey;
@@ -57,7 +59,7 @@ export class PeerSessionCipher {
     const material = await subtle().importKey("raw", secret, "HKDF", false, ["deriveBits"]);
     const bits = new Uint8Array(await subtle().deriveBits({
       name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("AM-P2P-session-v1")
-    }, material, 704));
+    }, material, 576));
     const keyA = await subtle().importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
     const keyB = await subtle().importKey("raw", bits.slice(32, 64), "AES-GCM", false, ["encrypt", "decrypt"]);
     const prefixA = bits.slice(64, 68);
@@ -71,17 +73,30 @@ export class PeerSessionCipher {
     });
   }
 
-  async encrypt(plaintext) {
+  encrypt(plaintext) {
+    const task = this.#sendQueue.then(() => this.#encryptNext(plaintext));
+    this.#sendQueue = task.catch(() => {});
+    return task;
+  }
+
+  async #encryptNext(plaintext) {
     if (this.#sendSequence > 0xffffffffffffffffn) throw new RangeError("Session send sequence exhausted");
-    const sequence = this.#sendSequence++;
+    const sequence = this.#sendSequence;
     const ciphertext = await subtle().encrypt({
       name: "AES-GCM", iv: makeNonce(this.#sendPrefix, sequence),
       additionalData: encoder.encode("AM-P2P-envelope-v1")
     }, this.#sendKey, encoder.encode(plaintext));
+    this.#sendSequence++;
     return JSON.stringify({ version: VERSION, sequence: sequence.toString(), ciphertext: toBase64(new Uint8Array(ciphertext)) });
   }
 
-  async decrypt(envelopeText) {
+  decrypt(envelopeText) {
+    const task = this.#receiveQueue.then(() => this.#decryptNext(envelopeText));
+    this.#receiveQueue = task.catch(() => {});
+    return task;
+  }
+
+  async #decryptNext(envelopeText) {
     let envelope;
     try { envelope = JSON.parse(envelopeText); } catch { throw new Error("Malformed secure envelope"); }
     if (!envelope || envelope.version !== VERSION || !/^(0|[1-9][0-9]*)$/.test(envelope.sequence)) {
