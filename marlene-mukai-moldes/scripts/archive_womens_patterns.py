@@ -48,14 +48,22 @@ def discover():
         soup = BeautifulSoup(r.content, "xml")
         locs = [x.get_text(strip=True) for x in soup.find_all("loc")]
         if soup.find("sitemapindex"):
-            for loc in locs:
-                if "post" in loc.lower() or "sitemap" in loc.lower():
-                    child, _ = get(loc)
-                    if child:
-                        cs = BeautifulSoup(child.content, "xml")
-                        urls.extend(x.get_text(strip=True) for x in cs.find_all("loc"))
+            # Only fetch WordPress post/article sitemaps. The previous broad
+            # "sitemap" match also included pages, attachments and media URLs,
+            # producing thousands of non-article URLs and zero pattern models.
+            post_maps = [
+                loc for loc in locs
+                if re.search(r"(?:wp-sitemap-posts-post-\\d+|post-sitemap(?:-\\d+)?)\\.xml(?:$|\\?)", urlparse(loc).path, re.I)
+            ]
+            for loc in post_maps:
+                child, _ = get(loc)
+                if child:
+                    cs = BeautifulSoup(child.content, "xml")
+                    urls.extend(x.get_text(strip=True) for x in cs.find_all("loc"))
         else:
-            urls.extend(locs)
+            # A direct post sitemap is safe; reject other sitemap types.
+            if re.search(r"(?:wp-sitemap-posts-post-\\d+|post-sitemap(?:-\\d+)?)\\.xml(?:$|\\?)", urlparse(sm).path, re.I):
+                urls.extend(locs)
         if urls:
             break
     urls = list(dict.fromkeys(u for u in urls if urlparse(u).netloc.endswith("marlenemukai.com.br") and not any(x in urlparse(u).path for x in ("/category/","/tag/","/author/","/page/"))))
@@ -197,6 +205,12 @@ def main():
     (ROOT/"catalog.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf-8")
     summary = {"discovery_source":source,"urls_discovered":len(urls),"models_accepted":sum(x.get("status")=="accepted" for x in results),"skipped":sum(x.get("status")=="skip" for x in results),"errors":sum(x.get("status")=="error" for x in results),"images":sum(x.get("images",0) for x in results),"pages":sum(x.get("pages",0) for x in results)}
     (ROOT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
+    reason_counts = {}
+    for item in results:
+        if item.get("status") in ("skip", "error"):
+            reason = item.get("reason", "unknown")
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    summary["reason_counts"] = dict(sorted(reason_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:20])
     print("[SUMMARY] "+json.dumps(summary,ensure_ascii=False),flush=True)
     if summary["models_accepted"] == 0:
         raise SystemExit("No verified public women's pattern models captured; see catalog.json for per-URL reasons.")
