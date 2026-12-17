@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@am/devices": "0.1.0",
+    "@am/native-keystore": "0.1.0",
     "@am/domain": "0.1.0",
     "@am/security": "0.1.0",
     "@am/storage": "0.1.0",
