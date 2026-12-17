@@ -33,7 +33,7 @@ test("only an owner-signed revocation from a trusted identity verifies", async (
 });
 test("issuer rotates shared domain keys once and peers import the same key bundle", async () => {
   const owner = await DeviceIdentity.loadOrCreate({ deviceId: "owner-phone", adapter: new AtomicAdapter(), passphrase });
-  const operation = await createDeviceRevocation({ opId: "revoke-cashier-1", sequence: 1, targetDeviceId: "cashier-phone", issuedAt: 2000, identity: owner });
+  const operation = await createDeviceRevocation({ opId: "revoke-cashier-1", sequence: 1, targetDeviceId: "cashier-phone", targetRole: "cashier", issuedAt: 2000, identity: owner });
   const records = [{ deviceId: "cashier-phone", role: "cashier", revokedAt: null }];
   const registry = {
     async list() { return records.map((record) => ({ ...record })); },
