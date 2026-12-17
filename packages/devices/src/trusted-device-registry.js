@@ -56,6 +56,26 @@ export class TrustedDeviceRegistry {
       record.lastSeenAt = Math.max(record.lastSeenAt, now); return Object.freeze({ ...record });
     });
   }
+  async revokeOrRecord({ deviceId, role, now = Date.now() }) {
+    validateDeviceId(deviceId); validateTimestamp(now);
+    if (!["owner", "manager", "accountant", "cashier", "inventory", "staff"].includes(role)) throw new TypeError("Unknown AM role");
+    return this.#mutate((state) => {
+      const record = state.devices.find((item) => item.deviceId === deviceId && !item.revokedAt);
+      if (record) {
+        if (record.role !== role) throw new Error("Signed revocation role does not match the trusted-device record");
+        record.revokedAt = now;
+        return { changed: true, tombstone: false };
+      }
+      const prior = state.devices.find((item) => item.deviceId === deviceId && item.revokedAt);
+      if (prior) {
+        if (prior.role !== role) throw new Error("Revocation tombstone role conflict");
+        return { changed: false, tombstone: true };
+      }
+      state.devices.push({ deviceId, displayName: "Revoked device", role, publicKeyJwk: null, trustedAt: 0, lastSeenAt: 0, revokedAt: now, revocationTombstone: true });
+      return { changed: true, tombstone: true };
+    });
+  }
+
   async revoke(deviceId, now = Date.now()) {
     validateDeviceId(deviceId); validateTimestamp(now);
     return this.#mutate((state) => {

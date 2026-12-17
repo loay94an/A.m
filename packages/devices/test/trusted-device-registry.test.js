@@ -43,3 +43,15 @@ test("re-enrolling a revoked device preserves the revocation audit record", asyn
   assert.equal(records[1].revokedAt, null);
   assert.equal(await registry.isTrusted("phone-b"), true);
 });
+
+test("signed revocation can create a tombstone on a peer that never saw the enrollment", async () => {
+  const registry = new TrustedDeviceRegistry({ adapter: new AtomicMemoryAdapter(), passphrase });
+  const result = await registry.revokeOrRecord({ deviceId: "offline-cashier", role: "cashier", now: 500 });
+  assert.deepEqual(result, { changed: true, tombstone: true });
+  const records = await registry.list();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].revokedAt, 500);
+  assert.equal(records[0].role, "cashier");
+  assert.equal(records[0].revocationTombstone, true);
+  assert.equal(await registry.isTrusted("offline-cashier"), false);
+});

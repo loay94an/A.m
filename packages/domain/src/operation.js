@@ -37,6 +37,7 @@ export function validateOperation(operation) {
     if (typeof p.targetDeviceId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(p.targetDeviceId)) throw new TypeError("targetDeviceId is required");
     if (p.targetDeviceId === operation.deviceId) throw new TypeError("A device cannot revoke itself");
     if (p.issuerRole !== "owner") throw new TypeError("Only an owner may issue a device revocation");
+    if (!["owner", "manager", "accountant", "cashier", "inventory", "staff"].includes(p.targetRole)) throw new TypeError("A valid target device role is required");
     if (!Number.isSafeInteger(p.issuedAt) || p.issuedAt < 0) throw new TypeError("issuedAt must be a valid timestamp");
     if (typeof p.reason !== "string" || !p.reason.trim() || p.reason.length > 200) throw new TypeError("A revocation reason (1-200 characters) is required");
     if (typeof p.signature !== "string" || !/^[A-Za-z0-9+/]{80,100}={0,2}$/.test(p.signature)) throw new TypeError("A valid device revocation signature is required");
