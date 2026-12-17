@@ -38,9 +38,12 @@ Se o molde estiver publicado como um PDF de várias páginas, preservar o PDF co
 - API REST pública do WordPress com paginação de artigos publicados (limite de 1.200).
 - Fallback por `wp-sitemap.xml`, `sitemap_index.xml` e sitemaps de posts.
 - Fallback final por páginas públicas de índice.
-- Captura de imagens em `src`, `data-src`, `data-lazy-src`, `data-original`, `srcset` e `data-srcset`, além de imagens destacadas do WordPress e links PDF.
+- Captura de imagens em `src`, `data-src`, `data-lazy-src`, `data-original`, `srcset` e `data-srcset`, além de imagens destacadas do WordPress.
+- Captura também links diretos para imagens em resolução maior, imagens de fundo CSS e PDFs incorporados em `iframe`, `embed` ou `object`, além de links PDF comuns.
+- Mantém o PDF original integral como arquivo principal quando publicado; imagens de capa não substituem páginas internas do molde.
 - Reescrita dos links de mídia para caminhos locais dentro do ZIP, para que o importador offline consiga relacionar cada página com seus arquivos.
 - Organização por categoria e relatório JSON com URLs, falhas e contagem de downloads.
+- Padrão de completude: registrar a peça de apresentação, todos os diagramas/páginas e grades de tamanho disponíveis, instruções, PDF integral, título e URL de origem. Uma foto isolada não conta como modelo completo.
 - Exclusão de páginas que contenham marcadores explícitos de conteúdo para assinantes.
 
 ## Limites importantes
