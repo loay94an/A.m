@@ -1,0 +1,11 @@
+{
+  "name": "AM — إدارة الأعمال",
+  "short_name": "AM",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101b2c",
+  "theme_color": "#101b2c",
+  "icons": []
+}
