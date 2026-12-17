@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - marlene-mukai-full-site-mirror
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -25,7 +28,6 @@ jobs:
           mkdir -p mirror/site mirror/logs
 
       - name: Probe public website access
-        id: probe
         continue-on-error: true
         run: |
           set +e
@@ -36,7 +38,6 @@ jobs:
           exit 0
 
       - name: Mirror all same-site public pages and assets
-        id: mirror
         continue-on-error: true
         run: |
           set +e
@@ -58,7 +59,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import zipfile, re, json
+          import zipfile, json
           root = Path("mirror/site")
           files = [p for p in root.rglob("*") if p.is_file()]
           html = [p for p in files if p.suffix.lower() in {".html", ".htm"}]
@@ -70,7 +71,7 @@ jobs:
           for p in html[:100]:
               try:
                   s = p.read_text(errors="ignore")[:30000].lower()
-                  if "just a moment" in s or "cf-chl-" in s or "cloudflare" in s and "checking your browser" in s:
+                  if "just a moment" in s or "cf-chl-" in s or ("cloudflare" in s and "checking your browser" in s):
                       challenge.append(str(p))
               except Exception:
                   pass
@@ -82,7 +83,6 @@ jobs:
           }
           Path("mirror/logs/validation.json").write_text(json.dumps(report, indent=2))
           print(json.dumps(report, indent=2))
-          # Refuse to label a homepage/challenge-only response as a complete mirror.
           if len(html) < 2 or (len(images) + len(styles) + len(scripts)) < 2 or len(challenge) >= len(html):
               raise SystemExit("Mirror validation failed: no substantive multi-page offline website was captured.")
           with zipfile.ZipFile("marlene-mukai-full-website.zip", "w", zipfile.ZIP_DEFLATED) as z:
