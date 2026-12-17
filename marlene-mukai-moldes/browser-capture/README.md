@@ -1,29 +1,35 @@
-# Captura pelo navegador (solução para HTTP 403 no GitHub Actions)
+# Captura pelo navegador — alternativa ao HTTP 403
 
-O site pode recusar requisições feitas por servidores automatizados, mesmo quando as páginas públicas abrem normalmente no navegador. Esta ferramenta executa a coleta **na própria página aberta pelo usuário**, usando a sessão normal do navegador. Ela não contorna login, assinatura, CAPTCHA, bloqueios ou controles de acesso.
+O coletor agora tenta primeiro a API REST pública do WordPress, que pode listar artigos publicados em lotes. Se essa API não estiver disponível, usa páginas públicas e paginação. A coleta acontece no navegador do usuário, não no servidor do GitHub.
 
-## Como usar no Android
+## Execução no Android
 
-1. Abra no Chrome ou Firefox uma página pública que funcione normalmente, por exemplo:
-   - https://marlenemukaimoldeinfantil.com.br/tag/modelagem-gratuita/
-   - https://marlenemukaimoldeinfantil.com.br/tag/molde-gratuito/
+1. Abra no Chrome ou Firefox uma destas páginas públicas:
+   - https://marlenemukaimoldeinfantil.com.br/indice-com-todo-conteudo-do-site-em-ordem/
    - https://marlenemukaimoldeinfantil.com.br/category/modelagem/
-2. Crie um favorito (marcador) qualquer.
-3. Edite o favorito e substitua o endereço pelo conteúdo abaixo, em uma única linha:
+   - https://marlenemukaimoldeinfantil.com.br/tag/molde-gratuito/
+   - https://marlenemukaimoldeinfantil.com.br/tag/modelagem-gratuita/
+2. Crie um favorito (marcador) qualquer e edite o endereço para conter, em uma única linha:
 
 ```javascript
 javascript:(()=>{const s=document.createElement('script');s.src='https://raw.githubusercontent.com/loay94an/A.m/marlene-mukai-archive/marlene-mukai-moldes/browser-capture/capture.js';document.body.appendChild(s)})()
 ```
 
-4. Com a página pública aberta, digite o nome do favorito na barra de endereços e toque no favorito sugerido. Se o navegador bloquear bookmarklets, use Firefox com suporte a extensões ou abra a página no computador e execute o favorito.
-5. Aguarde o arquivo `marlene-mukai-captura-browser.zip` ser gerado. A ferramenta coleta as páginas públicas vinculadas ao arquivo de listagem e as imagens/PDFs do mesmo domínio. Ela registra falhas HTTP no relatório.
-6. Envie esse ZIP aqui ou coloque-o em uma pasta de entrada e execute `scripts/import_saved_pages.py` conforme o README principal.
+3. Volte à página pública e execute o favorito. Em alguns navegadores Android, é necessário digitar o nome do favorito na barra de endereços e selecioná-lo.
+4. Aguarde a mensagem de conclusão e o arquivo `marlene-mukai-captura-browser.zip`.
+5. Envie o ZIP nesta conversa. O próximo passo é validar os arquivos, classificar, converter imagens para PDFs de referência, manter PDFs originais separados e gerar o pacote final.
 
-## Limites importantes
+## O que a ferramenta faz
 
-- Somente conteúdo público acessível normalmente no navegador.
-- Páginas que indicam conteúdo exclusivo/assinatura são ignoradas.
-- Não há tentativa de resolver CAPTCHA, autenticar automaticamente, falsificar identidade ou contornar 403.
-- A coleta depende de a página e os arquivos abrirem na sua sessão. Respostas 403/404 são registradas, não contornadas.
-- A ferramenta captura imagens em sua resolução disponível; PDFs originais são mantidos. PDFs criados posteriormente a partir de imagens são referências, não garantia de escala física 1:1.
-- Para coletar todo o catálogo, execute-a em cada uma das páginas de listagem pública acima. Os ZIPs podem ser reunidos antes da importação.
+- Consulta a API REST pública do WordPress quando ela está habilitada, percorrendo páginas de artigos publicados (limite de 500 artigos por execução).
+- Se a API não estiver disponível, tenta percorrer páginas públicas de listagem.
+- Salva conteúdo HTML, imagens e PDFs do mesmo domínio em pastas por tipo de roupa.
+- Cria `CATALOGO/relatorio.json` com páginas, recursos baixados e falhas.
+- Ignora páginas cujo texto indica conteúdo exclusivo/assinatura.
+- Não cria ZIP vazio se nenhum arquivo de imagem/PDF puder ser obtido.
+
+## Limites
+
+- Apenas material público que o navegador consegue abrir normalmente; sem contornar login, CAPTCHA, assinatura, bloqueio ou 403.
+- Arquivos hospedados em domínios externos não são baixados automaticamente.
+- Imagens são preservadas بالدقة المتاحة. PDF المرجعي الناتج من صورة لا يعني أن المقاس 1:1؛ يجب التحقق من مقياس الطباعة قبل اعتباره قالبًا بالحجم الحقيقي.
