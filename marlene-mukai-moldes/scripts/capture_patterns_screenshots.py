@@ -63,10 +63,10 @@ async def main():
                 await page.wait_for_timeout(800)
                 article = page.locator("article, .elementor-widget-theme-post-content, .elementor-location-single, .entry-content, main").first
                 if await article.count():
-                    await article.screenshot(path=str(folder / "pagina-artigo.png"), timeout=60000)
+                    await article.screenshot(path=str(folder / "pagina-artigo.png"), full_page=True, timeout=60000)
                     rec["article_screenshot"] = str((folder / "pagina-artigo.png").relative_to(ROOT))
                 # Recollect all rendered image URLs after lazy loading.
-                imgs = await page.locator("article img, .elementor-widget-theme-post-content img, .elementor-location-single img, .entry-content img, main img").evaluate_all(
+                imgs = await page.locator("body img").evaluate_all(
                     """els => els.map(i => ({src:i.currentSrc || i.src || '', alt:i.alt || '', w:i.naturalWidth || 0, h:i.naturalHeight || 0}))"""
                 )
                 unique = []
@@ -74,7 +74,7 @@ async def main():
                 for im in imgs:
                     u = im.get("src", "")
                     h = (urlparse(u).hostname or "").lower()
-                    if u.startswith("http") and h in ALLOWED and u not in seen:
+                    if u.startswith("http") and h in ALLOWED and u not in seen and int(im.get("w", 0)) >= 500 and int(im.get("h", 0)) >= 300:
                         seen.add(u); unique.append(im)
                 # Capture each original pattern image as it is rendered by Chromium,
                 # rather than downloading the image response bytes.
@@ -94,9 +94,12 @@ async def main():
                 # as a page capture, not a true-scale sewing pattern.
                 try:
                     await page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                    await page.wait_for_load_state("domcontentloaded", timeout=30000)
+                    await page.wait_for_timeout(1800)
                     await page.emulate_media(media="screen")
                     await page.pdf(path=str(folder / "صفحة-المقال-لقطة.pdf"), format="A3",
-                                   print_background=True, prefer_css_page_size=False)
+                                   print_background=True, prefer_css_page_size=False,
+                                   margin={"top":"8mm","right":"8mm","bottom":"8mm","left":"8mm"})
                     rec["article_pdf"] = str((folder / "صفحة-المقال-لقطة.pdf").relative_to(ROOT))
                 except Exception as e:
                     rec["errors"].append(f"article PDF: {str(e)[:240]}")
