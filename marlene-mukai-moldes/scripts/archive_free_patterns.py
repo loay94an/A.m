@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Archive public free-pattern posts without bypassing access controls."""
+"""Archive public free-pattern posts from Marlene Mukai's children's site."""
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import mimetypes
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, unquote
 
@@ -19,114 +21,153 @@ from reportlab.pdfgen import canvas
 
 BASE = "https://marlenemukaimoldeinfantil.com.br/"
 FREE_ARCHIVE = urljoin(BASE, "tag/modelagem-gratuita/")
-HEADERS = {"User-Agent": "PersonalPatternArchive/1.0 (respectful public-page downloader)"}
-TIMEOUT = 25
-MAX_BYTES = 40 * 1024 * 1024
+HOST = urlparse(BASE).netloc
+HEADERS = {"User-Agent": "PersonalPatternArchive/1.1 (polite public-page archiver)"}
+TIMEOUT = 30
+MAX_BYTES = 50 * 1024 * 1024
 
 CATEGORIES = [
     ("01-Blusas", ["blusa", "camiseta", "camisa", "top", "regata"]),
-    ("02-Vestidos", ["vestido", "vestidinho"]),
-    ("03-Calcas-Shorts", ["calça", "calca", "short", "bermuda"]),
+    ("02-Vestidos", ["vestido"]),
+    ("03-Calcas-Shorts", ["calca", "short", "bermuda", "legging"]),
     ("04-Saias", ["saia"]),
-    ("05-Macacoes", ["macacão", "macacao", "macaquinho", "jardineira", "overall"]),
-    ("06-Casacos", ["casaco", "jaqueta", "blazer", "poncho", "moletom", "blusão"]),
-    ("07-Bebes", ["bebê", "bebe", "recém-nascido", "recem-nascido"]),
-    ("08-Pijamas-Lingerie", ["pijama", "lingerie", "cueca", "calcinha", "sutiã"]),
-    ("09-Acessorios", ["acessório", "acessorio", "laço", "laco", "bolsa", "chapéu", "chapeu"]),
+    ("05-Macacoes", ["macacao", "macaquinho", "jardineira", "overall"]),
+    ("06-Casacos", ["casaco", "jaqueta", "blazer", "moletom", "blusao"]),
+    ("07-Bebes", ["bebe", "infantil", "juvenil", "recem-nascido"]),
+    ("08-Pijamas-Lingerie", ["pijama", "lingerie", "cueca", "calcinha", "sutia"]),
+    ("09-Acessorios", ["acessorio", "laco", "bolsa", "chapeu", "fantasia", "coelho"]),
 ]
-PAID_TERMS = [
-    "assinatura", "somente para assinantes", "exclusivo para assinantes",
-    "área de membros", "area de membros", "conteúdo pago", "conteudo pago",
-    "compre agora", "comprar molde", "adquira o molde", "acesso exclusivo",
-    "moldes a venda", "moldes à venda",
+# Specific subscription-only notices; do not reject a post merely because a footer
+# or promotional sidebar mentions the site's subscription.
+PAID_PHRASES = [
+    "entrou na assinatura", "disponivel na assinatura",
+    "disponível na assinatura", "somente para assinantes",
+    "exclusivo para assinantes", "molde em tamanho real na assinatura",
+    "moldes em tamanho real na assinatura", "conteudo exclusivo para assinantes",
+    "conteúdo exclusivo para assinantes",
 ]
-IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff")
 
 
-def norm(s: str) -> str:
-    return re.sub(r"\s+", " ", (s or "").lower()).strip()
+def plain(value: str) -> str:
+    value = unicodedata.normalize("NFKD", value or "")
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", value).strip().lower()
 
 
-def get(session: requests.Session, url: str) -> requests.Response | None:
+def request(session: requests.Session, url: str) -> requests.Response | None:
     try:
-        r = session.get(url, timeout=TIMEOUT)
-        r.raise_for_status()
-        return r
+        response = session.get(url, timeout=TIMEOUT)
+        response.raise_for_status()
+        return response
     except requests.RequestException as exc:
         print(f"[WARN] {url}: {exc}", file=sys.stderr)
         return None
 
 
+def same_site(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host == HOST or host.endswith("." + HOST)
+
+
 def discover_posts(session: requests.Session, max_posts: int | None) -> list[str]:
-    found: list[str] = []
+    posts: list[str] = []
     seen_pages: set[str] = set()
-    page = FREE_ARCHIVE
+    page: str | None = FREE_ARCHIVE
     while page and page not in seen_pages:
         seen_pages.add(page)
-        response = get(session, page)
+        response = request(session, page)
         if not response:
             break
         soup = BeautifulSoup(response.text, "html.parser")
-        for a in soup.select("article a[href], .post a[href], h2 a[href], h3 a[href]"):
-            href = urljoin(BASE, a.get("href", "").split("#")[0])
-            parsed = urlparse(href)
-            if parsed.netloc.endswith("marlenemukaimoldeinfantil.com.br") and parsed.path not in ("", "/") and "/tag/" not in parsed.path and "/category/" not in parsed.path and "/page/" not in parsed.path:
-                if href not in found:
-                    found.append(href)
-                    if max_posts and len(found) >= max_posts:
-                        return found
-        nxt = soup.select_one("a.next, a.next.page-numbers, a[rel=next]")
-        page = urljoin(page, nxt.get("href")) if nxt and nxt.get("href") else None
-        time.sleep(0.5)
-    return found
+        cards = soup.select("article, .post, .type-post")
+        anchors = []
+        for card in cards:
+            link = card.select_one("h1 a[href], h2 a[href], h3 a[href], a[rel=bookmark], a.entry-title-link")
+            if link:
+                anchors.append(link)
+        if not anchors:
+            # Theme fallback: the post title links are the main links inside content cards.
+            anchors = soup.select(".entry-title a[href], h2.post-title a[href], h3.post-title a[href]")
+        for anchor in anchors:
+            href = urljoin(page, anchor.get("href", "").split("#")[0])
+            path = urlparse(href).path.rstrip("/")
+            if same_site(href) and path and "/tag/" not in path and "/category/" not in path and "/page/" not in path and href not in posts:
+                posts.append(href)
+                if max_posts and len(posts) >= max_posts:
+                    return posts
+        next_link = soup.select_one("a.next, a.next.page-numbers, a[rel=next], .pagination a.next")
+        if next_link and next_link.get("href"):
+            page = urljoin(page, next_link["href"])
+        else:
+            page = None
+        time.sleep(0.6)
+    return posts
 
 
-def slugify(s: str) -> str:
-    s = unquote(s).lower()
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    return s[:90] or "pattern"
+def slugify(value: str) -> str:
+    value = plain(unquote(value))
+    value = re.sub(r"[^a-z0-9]+", "-", value).strip("-")
+    return value[:90] or "pattern"
 
 
-def classify(text: str) -> list[str]:
-    t = norm(text)
-    cats = [folder for folder, terms in CATEGORIES if any(term in t for term in terms)]
-    return cats or ["10-Outros"]
+def classify(title: str, tags: list[str]) -> list[str]:
+    text = plain(title + " " + " ".join(tags))
+    matches = [folder for folder, terms in CATEGORIES if any(term in text for term in terms)]
+    # Keep children's sizing in its own category as well as garment category.
+    return matches or ["10-Outros"]
 
 
-def image_urls(soup: BeautifulSoup, page_url: str) -> list[str]:
-    urls: list[str] = []
-    for img in soup.select("article img, .entry-content img, .post-content img, img"):
-        candidates = [
-            img.get("data-src"), img.get("data-lazy-src"), img.get("data-original"),
-            img.get("src"), img.get("srcset", "").split(",")[-1].strip().split(" ")[0] if img.get("srcset") else None,
-        ]
+def collect_assets(body: BeautifulSoup, page_url: str) -> tuple[list[str], list[str]]:
+    images: list[str] = []
+    pdfs: list[str] = []
+    for img in body.select("img"):
+        candidates = [img.get("data-src"), img.get("data-lazy-src"), img.get("data-original"), img.get("src")]
+        srcset = img.get("srcset")
+        if srcset:
+            candidates.append(srcset.split(",")[-1].strip().split(" ")[0])
         for candidate in candidates:
-            if not candidate:
-                continue
-            url = urljoin(page_url, candidate.strip())
-            if urlparse(url).scheme in ("http", "https") and url not in urls:
-                urls.append(url)
-                break
-    return urls
+            if candidate:
+                url = urljoin(page_url, candidate.strip())
+                if urlparse(url).scheme in ("http", "https") and url not in images:
+                    images.append(url)
+                    break
+    for anchor in body.select("a[href]"):
+        url = urljoin(page_url, anchor["href"])
+        if urlparse(url).path.lower().endswith(".pdf") and same_site(url) and url not in pdfs:
+            pdfs.append(url)
+    return images, pdfs
 
 
-def safe_download(session: requests.Session, url: str, dest: Path) -> bool:
-    if Path(urlparse(url).path).suffix.lower() not in IMAGE_EXTS:
-        return False
-    r = get(session, url)
-    if not r or len(r.content) > MAX_BYTES:
-        return False
-    content_type = r.headers.get("Content-Type", "").lower()
-    if not content_type.startswith("image/"):
-        return False
+def download_image(session: requests.Session, url: str, dest_base: Path) -> Path | None:
+    response = request(session, url)
+    if not response or len(response.content) > MAX_BYTES:
+        return None
+    mime = response.headers.get("Content-Type", "").split(";")[0].lower()
+    if not mime.startswith("image/"):
+        return None
+    ext = Path(urlparse(url).path).suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff"):
+        ext = mimetypes.guess_extension(mime) or ".img"
+    dest = dest_base.with_suffix(ext)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(r.content)
+    dest.write_bytes(response.content)
     try:
         with Image.open(dest) as im:
             im.verify()
     except Exception:
         dest.unlink(missing_ok=True)
+        return None
+    return dest
+
+
+def download_pdf(session: requests.Session, url: str, dest: Path) -> bool:
+    response = request(session, url)
+    if not response or len(response.content) > MAX_BYTES:
         return False
+    if not (response.headers.get("Content-Type", "").lower().startswith("application/pdf") or response.content.startswith(b"%PDF")):
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(response.content)
     return True
 
 
@@ -134,26 +175,32 @@ def make_reference_pdf(images: list[Path], target: Path) -> bool:
     if not images:
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
-    c = canvas.Canvas(str(target), pageCompression=1)
+    pdf = canvas.Canvas(str(target), pageCompression=1)
+    pages_written = 0
     for path in images:
         try:
-            with Image.open(path) as im:
-                width_px, height_px = im.size
-                # Reference scale only: 96 dpi conversion, not verified physical pattern scale.
-                page_w, page_h = width_px * 72 / 96, height_px * 72 / 96
-                c.setPageSize((page_w, page_h))
-                c.drawImage(ImageReader(im.convert("RGB")), 0, 0, width=page_w, height=page_h, preserveAspectRatio=True)
-                c.showPage()
+            with Image.open(path) as image:
+                width, height = image.size
+                # A convenient image-preserving reference size, NOT a verified 1:1 pattern scale.
+                page_width, page_height = width * 72 / 96, height * 72 / 96
+                pdf.setPageSize((page_width, page_height))
+                pdf.drawImage(ImageReader(image.convert("RGB")), 0, 0, width=page_width, height=page_height)
+                pdf.showPage()
+                pages_written += 1
         except Exception as exc:
-            print(f"[WARN] PDF page {path}: {exc}", file=sys.stderr)
-    c.save()
-    return target.exists() and target.stat().st_size > 0
+            print(f"[WARN] Could not add {path} to PDF: {exc}", file=sys.stderr)
+    if pages_written:
+        pdf.save()
+        return target.exists() and target.stat().st_size > 0
+    pdf.save()
+    target.unlink(missing_ok=True)
+    return False
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("output"))
-    parser.add_argument("--max-posts", type=int)
+    parser.add_argument("--max-posts", type=int, default=0)
     parser.add_argument("--delay", type=float, default=1.0)
     args = parser.parse_args()
 
@@ -161,68 +208,77 @@ def main() -> int:
     session.headers.update(HEADERS)
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
-    for folder, _ in CATEGORIES:
-        (output / folder).mkdir(exist_ok=True)
-    (output / "10-Outros").mkdir(exist_ok=True)
+    for folder, _ in CATEGORIES + [("10-Outros", [])]:
+        (output / folder).mkdir(parents=True, exist_ok=True)
     (output / "PDF").mkdir(exist_ok=True)
+    (output / "PDF-ORIGINAL").mkdir(exist_ok=True)
     (output / "CATALOGO").mkdir(exist_ok=True)
 
-    posts = discover_posts(session, args.max_posts)
-    print(f"[INFO] Discovered {len(posts)} candidate posts from the free-pattern archive.")
+    posts = discover_posts(session, args.max_posts or None)
+    print(f"[INFO] Found {len(posts)} candidate post(s) in {FREE_ARCHIVE}")
     catalog: list[dict] = []
     for index, url in enumerate(posts, 1):
-        response = get(session, url)
+        response = request(session, url)
         if not response:
             continue
         soup = BeautifulSoup(response.text, "html.parser")
-        title_el = soup.select_one("h1.entry-title, article h1, h1")
-        title = title_el.get_text(" ", strip=True) if title_el else urlparse(url).path.strip("/")
-        body = soup.select_one(".entry-content, article") or soup
-        text = body.get_text(" ", strip=True)
-        if any(term in norm(text) for term in PAID_TERMS):
-            print(f"[SKIP] Possible paid/subscriber content: {title}")
+        title_node = soup.select_one("h1.entry-title, article h1, h1")
+        title = title_node.get_text(" ", strip=True) if title_node else urlparse(url).path.strip("/")
+        body_node = soup.select_one(".entry-content, .post-content, article")
+        if not body_node:
+            print(f"[SKIP] Could not isolate post body: {url}")
             continue
-        # Require free archive provenance plus a visible modeling/pattern signal.
-        if not any(k in norm(text + " " + title) for k in ("molde", "modelagem", "esquema de modelagem")):
-            print(f"[SKIP] No pattern signal: {title}")
+        body_text = body_node.get_text(" ", strip=True)
+        if any(phrase in plain(body_text) for phrase in PAID_PHRASES):
+            print(f"[SKIP] Subscription-only notice: {title}")
             continue
-
+        tags = [a.get_text(" ", strip=True) for a in soup.select(".post-tags a, .entry-meta a[rel=tag], a[rel=tag]")]
+        categories = classify(title, tags)
         slug = slugify(urlparse(url).path.strip("/").split("/")[-1])
-        folders = classify(title + " " + text[:2500])
-        downloaded: list[Path] = []
-        for n, image_url in enumerate(image_urls(body, url), 1):
-            ext = Path(urlparse(image_url).path).suffix.lower()
-            if ext not in IMAGE_EXTS:
-                continue
-            filename = f"{slug}-{n:02d}{ext}"
-            # Store each post's originals under every detected category.
-            for folder in folders:
-                dest = output / folder / slug / filename
-                if safe_download(session, image_url, dest):
-                    downloaded.append(dest)
-                    break
-            time.sleep(max(0.2, args.delay))
-        pdf_name = f"{slug}.pdf"
-        pdf_ok = make_reference_pdf(downloaded, output / "PDF" / pdf_name) if downloaded else False
+        image_links, pdf_links = collect_assets(body_node, url)
+
+        saved_images: list[Path] = []
+        saved_original_pdfs: list[str] = []
+        for number, image_url in enumerate(image_links, 1):
+            saved = download_image(session, image_url, output / categories[0] / slug / f"{slug}-{number:02d}")
+            if saved:
+                saved_images.append(saved)
+            time.sleep(max(0.3, args.delay))
+
+        for number, pdf_url in enumerate(pdf_links, 1):
+            target = output / "PDF-ORIGINAL" / slug / f"{slug}-{number:02d}.pdf"
+            if download_pdf(session, pdf_url, target):
+                saved_original_pdfs.append(str(target.relative_to(output)))
+            time.sleep(max(0.3, args.delay))
+
+        generated_pdf = output / "PDF" / f"{slug}-referencia.pdf"
+        generated_ok = make_reference_pdf(saved_images, generated_pdf) if saved_images else False
         catalog.append({
-            "title": title, "url": url, "categories": folders,
-            "images_downloaded": len(downloaded),
-            "image_files": [str(p.relative_to(output)) for p in downloaded],
-            "reference_pdf": f"PDF/{pdf_name}" if pdf_ok else "",
-            "pdf_scale_note": "Reference PDF at 96 dpi; physical 1:1 scale is NOT verified.",
+            "title": title,
+            "url": url,
+            "tags": tags,
+            "categories": categories,
+            "images_downloaded": len(saved_images),
+            "image_files": [str(p.relative_to(output)) for p in saved_images],
+            "original_pdfs": saved_original_pdfs,
+            "reference_pdf": str(generated_pdf.relative_to(output)) if generated_ok else "",
+            "pdf_scale_note": "Generated from images at 96 dpi; physical 1:1 scale is NOT verified. Original PDFs, when present, are kept separately.",
         })
-        print(f"[{index}/{len(posts)}] {title}: {len(downloaded)} image(s)")
-        time.sleep(max(0.2, args.delay))
+        print(f"[{index}/{len(posts)}] {title}: {len(saved_images)} image(s), {len(saved_original_pdfs)} original PDF(s)")
+        time.sleep(max(0.3, args.delay))
 
     (output / "CATALOGO" / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
-    with (output / "CATALOGO" / "catalog.csv").open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=["title", "url", "categories", "images_downloaded", "reference_pdf", "pdf_scale_note"])
+    with (output / "CATALOGO" / "catalog.csv").open("w", newline="", encoding="utf-8-sig") as handle:
+        fields = ["title", "url", "tags", "categories", "images_downloaded", "original_pdfs", "reference_pdf", "pdf_scale_note"]
+        writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for item in catalog:
             row = item.copy()
+            row["tags"] = ", ".join(row["tags"])
             row["categories"] = ", ".join(row["categories"])
-            writer.writerow({k: row.get(k, "") for k in writer.fieldnames})
-    print(f"[DONE] {len(catalog)} free-pattern post(s) processed.")
+            row["original_pdfs"] = ", ".join(row["original_pdfs"])
+            writer.writerow({key: row.get(key, "") for key in fields})
+    print(f"[DONE] Processed {len(catalog)} public free-pattern post(s).")
     return 0
 
 
