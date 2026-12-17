@@ -9,12 +9,13 @@ on:
         default: "0"
   push:
     branches: [marlene-mukai-archive]
-    paths:
-      - "marlene-mukai-moldes/scripts/download_all_public_models.py"
-      - ".github/workflows/download-all-public-models.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: marlene-mukai-bulk-download
+  cancel-in-progress: false
 
 jobs:
   download:
