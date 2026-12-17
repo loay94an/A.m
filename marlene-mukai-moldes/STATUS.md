@@ -1,19 +1,23 @@
 # Current status — 2026-12-17
 
-## Completed
-- Fixed the downloader's malformed HTTP header dictionary and expanded discovery to five public archive indexes.
-- Added offline unit tests for parsing, classification, and local asset path safety.
-- Added `scripts/import_saved_pages.py`: imports browser-saved HTML pages and local images/PDFs without contacting the website.
-- The importer skips explicit subscriber-only pages, verifies image/PDF signatures, preserves original media, generates reference PDFs, records SHA-256 checksums, and writes JSON/CSV catalogs.
-- The importer creates a ZIP and verifies its integrity.
-- Added an end-to-end fixture test that creates a sample saved page, image, and original PDF, then verifies catalog output and ZIP contents.
+## Completed in this update
+- Expanded the browser capture utility to collect up to 1,200 published WordPress posts through the public REST API.
+- Added public sitemap discovery fallback (`wp-sitemap.xml`, `sitemap_index.xml`, and post sitemaps), followed by public index-page fallback.
+- Added capture of original image variants from `src`, `srcset`, lazy-load attributes, WordPress featured-media metadata, and linked PDFs.
+- Rewrites captured image/PDF references to local paths inside the ZIP so the offline importer can associate each saved page with its downloaded files.
+- Tightened subscriber-only filtering to avoid excluding free articles merely because they mention subscriptions.
+- Added Node.js syntax validation for the browser capture script to GitHub Actions.
 
 ## Verification
-- Latest GitHub Actions run **passed**: [run #21](https://github.com/loay94an/A.m/actions/runs/50054154610).
-- Passed steps: Python syntax checks, local asset path tests, end-to-end ZIP creation, and the full offline test suite.
-- Earlier live download smoke test remains blocked: GitHub Actions received HTTP 403 from all five public archive URLs.
-- No original site images/PDFs have yet been retrieved by the runner, so no real Marlene Mukai pattern ZIP exists yet.
-- Reference PDFs are image-preserving print references; physical 1:1 scale is not verified.
+- Latest full workflow: **run #31 passed** — [GitHub Actions run](https://github.com/loay94an/A.m/actions/runs/50055233827).
+- Passed: browser JavaScript syntax check, Python compilation, local asset path-safety test, end-to-end sample ZIP test, and all offline unit tests.
+- The source website's public archive pages are discoverable, but GitHub Actions' direct HTTP requests previously received 403 responses.
+- The browser capture utility has not yet been run in the user's browser. Therefore, no real site images/PDFs have been downloaded into a final archive yet.
 
-## Next step
-Provide browser-saved public pattern pages and their accompanying media in one folder or ZIP. Run the offline importer against those files, inspect the resulting catalog and archive, and only then mark the pattern collection complete. Do not bypass logins, paywalls, anti-bot controls, or other access restrictions.
+## Remaining
+1. Run the browser bookmarklet on a public page from the source website.
+2. Upload `marlene-mukai-captura-browser.zip` to this conversation.
+3. Run the offline importer, inspect all files/categories, verify the ZIP, and then report actual pattern counts.
+4. Generate reference PDFs only where no original PDF exists; do not claim 1:1 scale without measurement verification.
+
+Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restrictions.
