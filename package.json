@@ -6,7 +6,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "node --test",
-    "check": "node --check packages/domain/src/operation.js && node --check packages/domain/src/authorization.js && node --check packages/sync/src/replica.js && node --check packages/sync/src/peer-channel.js && node --check packages/sync/src/session-cipher.js && node --check packages/sync/src/pairing.js && node --check packages/sync/src/pairing-handshake.js && node --check packages/sync/src/persistent-replica.js && node --check packages/devices/src/trusted-device-registry.js && node --check packages/storage/src/encrypted-snapshot-store.js && node --check packages/storage/src/encrypted-operation-journal.js"
+    "check": "node --check packages/domain/src/operation.js && node --check packages/domain/src/authorization.js && node --check packages/sync/src/replica.js && node --check packages/sync/src/peer-channel.js && node --check packages/sync/src/session-cipher.js && node --check packages/sync/src/pairing.js && node --check packages/sync/src/pairing-handshake.js && node --check packages/sync/src/persistent-replica.js && node --check packages/sync/src/replication-tracker.js && node --check packages/devices/src/trusted-device-registry.js && node --check packages/security/src/domain-keyring.js && node --check packages/storage/src/encrypted-snapshot-store.js && node --check packages/storage/src/encrypted-operation-journal.js"
   },
   "engines": { "node": ">=22" }
 }
