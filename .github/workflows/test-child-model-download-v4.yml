@@ -1,0 +1,50 @@
+name: Child model download retry v4
+on:
+  push:
+    branches:
+      - marlene-mukai-child-test-v4
+  pull_request:
+    branches:
+      - marlene-mukai-archive
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test-child-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4 pillow reportlab pypdf
+      - name: Download images using direct, translated, archive and image-search routes
+        run: python marlene-mukai-moldes/scripts/test_child_model_download.py
+      - name: Verify generated PDF and ZIP
+        run: |
+          python - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          from pypdf import PdfReader
+          r=json.loads(Path("child-pattern-test/report.json").read_text())
+          assert r["status"] == "success"
+          assert r["presentation_images"] == 1
+          assert r["pattern_images"] == 8
+          assert r["downloaded_pattern_sizes_years"] == [1,2,4,6,8,10,12,14]
+          assert r["pdf_pages"] == r["total_images"]
+          assert len(PdfReader("child-pattern-test/blusa-moletom-com-capuz-infantil.pdf").pages) == r["pdf_pages"]
+          with zipfile.ZipFile("marlene-mukai-child-model-test.zip") as z:
+              assert z.testzip() is None
+          print("VERIFIED:", json.dumps({k:r[k] for k in ("total_images","pdf_pages","downloaded_pattern_sizes_years","pdf_bytes")}, ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marlene-mukai-child-model-test-v4
+          path: |
+            marlene-mukai-child-model-test.zip
+            child-pattern-test/blusa-moletom-com-capuz-infantil.pdf
+            child-pattern-test/report.json
+          retention-days: 30
