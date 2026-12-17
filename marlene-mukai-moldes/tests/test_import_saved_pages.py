@@ -64,7 +64,7 @@ class OfflineImportTest(unittest.TestCase):  # offline importer regression cover
             with zipfile.ZipFile(archive) as z:
                 self.assertIsNone(z.testzip())
                 names = z.namelist()
-                self.assertTrue(any("/PDF-ORIGINAL/" in name and name.endswith(".pdf") for name in names))
+                self.assertTrue(any(name.startswith("PDF-ORIGINAL/") and name.endswith(".pdf") for name in names))
                 self.assertTrue(any(name.endswith("catalog.json") for name in names))
 
 
