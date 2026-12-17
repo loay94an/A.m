@@ -6,6 +6,7 @@ on:
       - marlene-mukai-archive
     paths:
       - "marlene-mukai-moldes/scripts/archive_free_patterns.py"
+      - "marlene-mukai-moldes/scripts/capture_patterns_screenshots.py"
       - ".github/workflows/archive-marlene-mukai.yml"
   workflow_dispatch:
     inputs:
