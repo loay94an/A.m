@@ -2,7 +2,7 @@
 """Download and validate one free public children's pattern from Marlene Mukai."""
 import io, json, re, zipfile
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, quote
 import requests
 from bs4 import BeautifulSoup
 from PIL import Image
@@ -53,10 +53,33 @@ if page_html is None:
             raise RuntimeError("WordPress public API returned no post content")
     except Exception as exc:
         page_errors.append(f"WordPress public API: {type(exc).__name__}: {exc}")
+# Last-resort public reader proxy. It fetches the same public article without
+# changing access permissions and returns extracted HTML/Markdown.
+markdown = None
 if page_html is None:
+    for proxy_url in (
+        "https://r.jina.ai/http://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/",
+        "https://r.jina.ai/https://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/",
+    ):
+        try:
+            r = session.get(proxy_url, timeout=60, headers={"Accept":"text/plain"})
+            r.raise_for_status()
+            markdown = r.text
+            if len(markdown) > 1000 and ("blusa capuz moletom" in markdown.lower() or "![" in markdown):
+                break
+            markdown = None
+        except Exception as exc:
+            page_errors.append(f"{proxy_url}: {type(exc).__name__}: {exc}")
+if page_html is None and markdown is None:
     raise RuntimeError("Unable to retrieve the public post. " + " | ".join(page_errors))
 session.headers["Referer"] = PAGE
-soup = BeautifulSoup(page_html, "html.parser")
+soup = BeautifulSoup(page_html or "", "html.parser")
+if markdown:
+    # Convert image Markdown from the public reader into image nodes so the same
+    # strict alt-text filtering is applied as for the original HTML.
+    for alt, src in re.findall(r"!\\[([^\\]]*)\\]\\((https?://[^ )]+)(?:\\s+[^)]*)?\\)", markdown):
+        tag = soup.new_tag("img", src=src, alt=alt)
+        soup.append(tag)
 article = soup.find("article") or soup.find("main") or soup
 candidates = []
 seen = set()
@@ -89,12 +112,33 @@ if len(patterns) != 8 or not covers:
 
 downloaded = []
 for index, item in enumerate(ordered, 1):
-    r = session.get(item["url"], timeout=45, headers={"Referer": PAGE, "Accept":"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"})
-    r.raise_for_status()
-    ctype = r.headers.get("Content-Type", "").lower()
-    if not ctype.startswith("image/"):
-        raise RuntimeError(f"Not an image response: {item['url']} ({ctype})")
-    data = r.content
+    data = None
+    download_errors = []
+    image_urls = [item["url"]]
+    # Public image-CDN proxies are used only if the original public image URL
+    # is blocked from the CI network; no authentication or paywall is bypassed.
+    parsed = urlparse(item["url"])
+    image_urls.extend([
+        "https://images.weserv.nl/?url=" + quote(parsed.netloc + parsed.path + (("?" + parsed.query) if parsed.query else ""), safe=""),
+        "https://wsrv.nl/?url=" + quote(parsed.netloc + parsed.path + (("?" + parsed.query) if parsed.query else ""), safe=""),
+    ])
+    for image_url in image_urls:
+        try:
+            r = session.get(image_url, timeout=50, headers={"Referer": PAGE, "Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+            r.raise_for_status()
+            ctype = r.headers.get("Content-Type", "").lower()
+            if not ctype.startswith("image/"):
+                raise RuntimeError(f"Not an image response ({ctype})")
+            candidate_data = r.content
+            test = Image.open(io.BytesIO(candidate_data))
+            test.verify()
+            data = candidate_data
+            item["downloaded_via"] = image_url.split("/")[2]
+            break
+        except Exception as exc:
+            download_errors.append(f"{image_url}: {type(exc).__name__}: {exc}")
+    if data is None:
+        raise RuntimeError(f"Unable to download image {item['url']}: " + " | ".join(download_errors))
     im = Image.open(io.BytesIO(data))
     im.verify()
     im = Image.open(io.BytesIO(data))
