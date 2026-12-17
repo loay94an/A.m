@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bulk-download publicly accessible free pattern images from marlenemukai.com.br."""
 from __future__ import annotations
-import argparse, csv, json, re, time, unicodedata, zipfile
+import argparse, csv, json, re, time, unicodedata, zipfile, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 import requests
@@ -45,17 +45,25 @@ def sitemap_urls(session):
   if u in seen: continue
   seen.add(u); r=get(session,u)
   if not r or not r.text.lstrip().startswith("<?xml") and "<urlset" not in r.text and "<sitemapindex" not in r.text: continue
-  soup=BeautifulSoup(r.content,"xml")
-  if soup.find("sitemapindex"):
-   for loc in soup.select("sitemap > loc"):
-    v=loc.get_text(strip=True)
-    if "post" in v or "sitemap" in v: todo.append(v)
+  try:
+   root=ET.fromstring(r.content)
+  except ET.ParseError as e:
+   print(f"[WARN] Invalid sitemap XML {u}: {e}",flush=True); continue
+  tag=root.tag.rsplit("}",1)[-1].lower()
+  if tag == "sitemapindex":
+   for node in root.iter():
+    if node.tag.rsplit("}",1)[-1].lower()=="loc" and node.text:
+     v=node.text.strip()
+     if "post" in v.lower() or "sitemap" in v.lower(): todo.append(v)
+  elif tag == "urlset":
+   for node in root.iter():
+    if node.tag.rsplit("}",1)[-1].lower()=="loc" and node.text:
+     v=node.text.strip()
+     p=urlparse(v)
+     if p.netloc.endswith("marlenemukai.com.br") and p.path not in ("/","/feed/") and not any(x in p.path for x in ("/category/","/tag/","/author/","/page/")):
+      if v not in posts: posts.append(v)
   else:
-   for loc in soup.select("url > loc"):
-    v=loc.get_text(strip=True)
-    p=urlparse(v)
-    if p.netloc.endswith("marlenemukai.com.br") and p.path not in ("/","/feed/") and not any(x in p.path for x in ("/category/","/tag/","/author/","/page/")):
-     if v not in posts: posts.append(v)
+   print(f"[WARN] Unknown sitemap root {tag}: {u}",flush=True)
   time.sleep(.2)
  return posts
 def category(title):
@@ -117,6 +125,20 @@ def main():
  a=ap.parse_args(); root=Path(a.output); root.mkdir(parents=True,exist_ok=True)
  s=requests.Session(); s.headers.update(HEADERS)
  urls=sitemap_urls(s); print(f"[DISCOVERY] sitemap post URLs: {len(urls)}",flush=True)
+ if not urls:
+  page=urljoin(SITE,"category/modelagem/")
+  seen=set()
+  while page and page not in seen:
+   seen.add(page); rr=get(s,page)
+   if not rr: break
+   sp=BeautifulSoup(rr.text,"html.parser")
+   for link in sp.select("article h2 a[href], article h3 a[href], .entry-title a[href]"):
+    v=urljoin(page,link.get("href",""))
+    if urlparse(v).netloc.endswith("marlenemukai.com.br") and v not in urls: urls.append(v)
+   nxt=sp.select_one("a.next, a.next.page-numbers, a[rel=next]")
+   page=urljoin(page,nxt["href"]) if nxt and nxt.get("href") else None
+   time.sleep(.3)
+  print(f"[DISCOVERY] category fallback URLs: {len(urls)}",flush=True)
  if a.max_posts: urls=urls[:a.max_posts]
  records=[]
  for idx,url in enumerate(urls,1):
