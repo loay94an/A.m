@@ -1,4 +1,4 @@
-name: Download verified public Marlene Mukai patterns
+name: Manual diagnostic download (not the final PDF archive)
 
 on:
   workflow_dispatch:
@@ -7,8 +7,6 @@ on:
         description: "Maximum sitemap pages to inspect (0 = all)"
         required: false
         default: "0"
-  push:
-    branches: [marlene-mukai-archive]
 
 permissions:
   contents: read
