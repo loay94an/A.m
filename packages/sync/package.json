@@ -9,7 +9,8 @@
     "./session-cipher": "./src/session-cipher.js",
     "./pairing": "./src/pairing.js",
     "./pairing-handshake": "./src/pairing-handshake.js",
-    "./persistent-replica": "./src/persistent-replica.js"
+    "./persistent-replica": "./src/persistent-replica.js",
+    "./replication-tracker": "./src/replication-tracker.js"
   },
   "dependencies": { "@am/domain": "0.1.0" }
 }

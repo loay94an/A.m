@@ -3,5 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/encryption.js"
+  "exports": {
+    ".": "./src/encryption.js",
+    "./domain-keyring": "./src/domain-keyring.js"
+  }
 }
