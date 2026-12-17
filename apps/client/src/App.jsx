@@ -8,7 +8,9 @@ import { DomainKeyring } from "@am/security/domain-keyring";
 import { DeviceIdentity } from "@am/devices/identity";
 import { TrustedDeviceRegistry } from "@am/devices";
 import { applyDeviceRevocation, verifyDeviceRevocation } from "@am/devices/revocation";
-import { connectPairedDevice } from "./device-pairing.js";
+import { connectPairedDevice, deliverPendingRotations } from "./device-pairing.js";
+import { savePendingRotation, loadPendingRotations } from "./pending-rotations.js";
+import { rotateRevokedDeviceDomains } from "@am/devices/revocation";
 import { hasPermission, filterOperationsForRole } from "@am/domain/authorization";
 
 const NAV = [
@@ -57,6 +59,8 @@ export default function App() {
   const [connectionStatus, setConnectionStatus] = useState("غير متصل");
   const [trustedDevices, setTrustedDevices] = useState([]);
   const [peerChannel, setPeerChannel] = useState(null);
+  const [peerSession, setPeerSession] = useState(null);
+  const [connectedPeerId, setConnectedPeerId] = useState(null);
   const [remoteRole, setRemoteRole] = useState(null);
   const videoRef = useRef(null);
 
@@ -86,10 +90,11 @@ export default function App() {
       }
       const journal = new EncryptedOperationJournal({ adapter, passphrase });
       const registry = new TrustedDeviceRegistry({ adapter, passphrase });
-      const keyring = await new DomainKeyring({ adapter, passphrase }).initialize();
       const identity = await DeviceIdentity.loadOrCreate({ deviceId, adapter, passphrase });
       let role = await adapter.get("am-local-role");
       if (!role) { role = initialMode === "owner" ? "owner" : "staff"; await adapter.put("am-local-role", role); }
+      const keyringStore = new DomainKeyring({ adapter, passphrase });
+      const keyring = role === "owner" ? await keyringStore.initialize() : await keyringStore.initializeEmpty();
       const replica = new PersistentReplica({
         journal,
         verifyOperation: async (operation) => {
@@ -108,12 +113,11 @@ export default function App() {
           const issuer = devices.find((device) => device.deviceId === operation.deviceId) ??
             (operation.deviceId === identity.deviceId ? { deviceId, role, publicKeyJwk: identity.publicKeyJwk } : null);
           if (!issuer) throw new Error("تعذر التحقق من جهاز مصدر قرار الإلغاء.");
-          const targetExists = devices.some((device) => device.deviceId === operation.payload.targetDeviceId);
-          if (targetExists) await applyDeviceRevocation({ operation, issuerDevice: issuer, registry });
+          await applyDeviceRevocation({ operation, issuerDevice: issuer, registry });
         }
       });
       await replica.restore();
-      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role });
+      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role, passphrase });
       setTrustedDevices(await registry.list());
       setNotice("تم فتح المخزن المحلي المشفر. بيانات العمل لا تُرسل إلى خادم مركزي.");
     } catch (e) {
@@ -204,7 +208,7 @@ export default function App() {
   }
 
   async function createQr() {
-    if (!vault || !hasPermission(vault.role, "devices.manage")) return;
+    if (!vault || vault.role !== "owner") return;
     try {
       const { createPairingOffer } = await import("@am/sync/pairing");
       const offer = await createPairingOffer({ deviceId: vault.deviceId });
@@ -256,7 +260,7 @@ export default function App() {
         confirmPeer: (message) => window.confirm(message),
         onState: (state) => setConnectionStatus(state)
       });
-      setPeerChannel(result.peerChannel); setRemoteRole(result.peerRole);
+      setPeerChannel(result.peerChannel); setPeerSession(result.session); setConnectedPeerId(result.peerDeviceId); setRemoteRole(result.peerRole);
       setConnectionStatus("متصل — " + result.peerDeviceId);
       setTrustedDevices(await vault.registry.list());
       setPairOffer(null); setPairQr(""); setPairImage("");
@@ -294,12 +298,36 @@ export default function App() {
         opId: crypto.randomUUID(),
         sequence: nextSequence(vault.replica, vault.deviceId),
         targetDeviceId: device.deviceId,
+        targetRole: device.role,
         reason: "إلغاء من لوحة إدارة الأجهزة",
         identity: vault.identity
       });
       await vault.replica.applyBatch([operation]);
+      const rotationKeys = await rotateRevokedDeviceDomains({
+        targetRole: device.role, keyring: vault.keyring, rotationId: operation.opId
+      });
+      const activePeers = (await vault.registry.list())
+        .filter((record) => !record.revokedAt && record.deviceId !== device.deviceId)
+        .map((record) => record.deviceId);
+      await savePendingRotation({
+        adapter: vault.adapter, passphrase: vault.passphrase,
+        rotationId: operation.opId, targetDeviceId: device.deviceId,
+        targetRole: device.role, rotationKeys, pendingDeviceIds: activePeers
+      });
+      if (connectedPeerId === device.deviceId) {
+        peerChannel?.close(new Error("This device was revoked"));
+        peerSession?.close("This device was revoked");
+        setPeerChannel(null); setPeerSession(null); setConnectedPeerId(null); setRemoteRole(null);
+        setConnectionStatus("تم فصل الجهاز الملغى");
+      } else if (peerChannel && connectedPeerId && activePeers.includes(connectedPeerId)) {
+        await peerChannel.sendBatch([operation]);
+        await deliverPendingRotations({ vault, peerChannel, peerDeviceId: connectedPeerId, peerRole: remoteRole });
+      }
+      const pending = await loadPendingRotations({ adapter: vault.adapter, passphrase: vault.passphrase });
       setTrustedDevices(await vault.registry.list());
-      setNotice("تم تسجيل قرار الإلغاء محلياً. يلزم إيصاله إلى بقية الأجهزة الموثوقة عند اتصالها، وتوزيع مفاتيح المجالات الجديدة قبل اعتبار الإلغاء مكتملاً.");
+      setNotice(pending.length
+        ? "تم إلغاء الجهاز وتدوير المفاتيح محلياً. ما زال توزيع بعض المفاتيح على الأجهزة غير المتصلة معلقاً."
+        : "تم إلغاء الجهاز وتدوير المفاتيح. لا توجد أجهزة أخرى تنتظر التوزيع.");
     } catch (e) { setError(e.message); }
   }
 
@@ -407,8 +435,8 @@ export default function App() {
             <article className="panel">
               <h2>الأجهزة الموثوقة</h2><p className="muted">تظهر الأجهزة التي تم تسجيلها بعد تأكيد الاقتران المتبادل.</p>
               {trustedDevices.length === 0 ? <div className="empty">لم تُسجّل أجهزة أخرى بعد.</div> : trustedDevices.map((device) => <div className="balance-row" key={device.deviceId + ":" + device.trustedAt}><span>{device.displayName} — {device.role}{device.revokedAt ? " (ملغى)" : ""}</span><strong>{device.revokedAt ? "غير موثوق" : "موثوق"}</strong>{!device.revokedAt && vault.role === "owner" && <button className="text-button" onClick={() => revokeDevice(device)}>إلغاء</button>}</div>)}
-              <div className="button-row"><button className="primary" onClick={createQr} disabled={!hasPermission(vault.role, "devices.manage")}>إنشاء دعوة QR مؤقتة</button><button className="secondary" onClick={() => setScanOpen(true)}>مسح رمز جهاز آخر</button></div>
-              <label>الدور الذي ستمنحه للجهاز الجديد</label><select value={peerRole} onChange={(e) => setPeerRole(e.target.value)} disabled={!hasPermission(vault.role, "devices.manage")}><option value="cashier">كاشير</option><option value="inventory">أمين مخزن</option><option value="accountant">محاسب</option><option value="manager">مدير</option><option value="staff">موظف</option></select>
+              <div className="button-row"><button className="primary" onClick={createQr} disabled={vault.role !== "owner"}>إنشاء دعوة QR مؤقتة</button><button className="secondary" onClick={() => setScanOpen(true)}>مسح رمز جهاز آخر</button></div>
+              <label>الدور الذي ستمنحه للجهاز الجديد</label><select value={peerRole} onChange={(e) => setPeerRole(e.target.value)} disabled={vault.role !== "owner"}><option value="cashier">كاشير</option><option value="inventory">أمين مخزن</option><option value="accountant">محاسب</option><option value="manager">مدير</option><option value="staff">موظف</option></select>
               <label>عنوان خادم الإشارة (WSS)</label><input value={signalUrl} onChange={(e) => { setSignalUrl(e.target.value); localStorage.setItem("am-signal-url", e.target.value); }} placeholder="wss://your-signaling-host" />
               <label>إعدادات STUN/TURN بصيغة JSON</label><textarea rows="2" value={iceServersJson} onChange={(e) => { setIceServersJson(e.target.value); localStorage.setItem("am-ice-servers", e.target.value); }} placeholder='[{"urls":"stun:stun.example.com:3478"}]' />
               {scannedPairing && <div className="qr-panel"><strong>دعوة من الجهاز {scannedPairing.inviterDeviceId}</strong><small>تنتهي في {new Date(scannedPairing.expiresAt).toLocaleTimeString("ar-JO")}</small><button className="primary" disabled={busy || !signalUrl} onClick={startScannedConnection}>الاتصال بالجهاز المالك</button></div>}

@@ -129,3 +129,26 @@ test("transport rejects oversized batches", async () => {
   left.close();
   b.readyState = "closed";
 });
+
+test("encrypted control messages are processed and acknowledged", async () => {
+  const [a, b] = pair(); const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
+  const right = new PeerChannel({ channel: b, replica: new Replica(), deviceId: "right", cipher: cipherB });
+  let received = null;
+  right.onControl("domain-key-rotation", async (payload) => { received = payload; return { imported: payload.rotationKeys.length }; });
+  await Promise.all([left.announce(), right.announce()]);
+  const payload = { rotationId: "revoke-1", rotationKeys: [{ domain: "sales", keyId: "v2", rawKey: "secret-key" }] };
+  const result = await left.sendControl("domain-key-rotation", payload);
+  assert.deepEqual(received, payload);
+  assert.deepEqual(result, { imported: 1 });
+  left.close(); right.close();
+});
+test("control message failures are returned to the sender", async () => {
+  const [a, b] = pair(); const [cipherA, cipherB] = await ciphers();
+  const left = new PeerChannel({ channel: a, replica: new Replica(), deviceId: "left", cipher: cipherA });
+  const right = new PeerChannel({ channel: b, replica: new Replica(), deviceId: "right", cipher: cipherB });
+  right.onControl("domain-key-rotation", async () => { throw new Error("rotation refused"); });
+  await Promise.all([left.announce(), right.announce()]);
+  await assert.rejects(left.sendControl("domain-key-rotation", { rotationId: "revoke-2", rotationKeys: [] }), /rotation refused/);
+  left.close(); right.close();
+});

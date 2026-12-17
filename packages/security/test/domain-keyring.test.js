@@ -56,3 +56,15 @@ test("the same revocation rotation ID cannot rotate a domain twice", async () =>
   assert.equal(replay, first);
   assert.equal(keyring.currentKeyId("sales"), first);
 });
+
+test("join-mode keyring starts empty and imports the owner's domain key", async () => {
+  const adapter = new AtomicAdapter();
+  const keyring = await new DomainKeyring({ adapter, passphrase }).initializeEmpty();
+  assert.deepEqual(keyring.domains(), []);
+  const rawKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  await keyring.importKey({ domain: "sales", keyId: "v1", rawKey, rotationId: "pair-invite-1" });
+  assert.deepEqual(keyring.domains(), ["sales"]);
+  assert.equal(keyring.currentKeyId("sales"), "v1");
+  const envelope = await keyring.encrypt("sales", { invoice: 1 });
+  assert.deepEqual(await keyring.decrypt(envelope), { invoice: 1 });
+});

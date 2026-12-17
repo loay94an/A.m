@@ -56,6 +56,23 @@ export class DomainKeyring {
     return this;
   }
 
+  async initializeEmpty() {
+    const stored = await this.adapter.get(this.key);
+    if (stored) {
+      if (!Number.isSafeInteger(stored.revision) || !stored.encrypted) throw new TypeError("Invalid keyring envelope");
+      this.state = await decryptJson(stored.encrypted, this.passphrase);
+      this.revision = stored.revision;
+      this.#validateState();
+      return this;
+    }
+    const state = { schemaVersion: SCHEMA_VERSION, domains: {} };
+    const encrypted = await encryptJson(state, this.passphrase);
+    const committed = await this.adapter.compareAndSwap(this.key, 0, { revision: 1, encrypted });
+    if (!committed) return this.initializeEmpty();
+    this.state = state; this.revision = 1;
+    return this;
+  }
+
   #validateState() {
     if (!this.state || this.state.schemaVersion !== SCHEMA_VERSION || !this.state.domains ||
         typeof this.state.domains !== "object") throw new TypeError("Invalid domain keyring state");

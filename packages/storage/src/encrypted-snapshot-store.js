@@ -85,6 +85,10 @@ export class IndexedDbAdapter {
     return this.#run("readwrite", (store) => store.put(value, key));
   }
 
+  delete(key) {
+    return this.#run("readwrite", (store) => store.delete(key));
+  }
+
   async compareAndSwap(key, expectedRevision, value) {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError("expectedRevision must be a non-negative integer");
     const db = await this.#database();

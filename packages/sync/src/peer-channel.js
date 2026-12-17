@@ -1,5 +1,7 @@
 const PROTOCOL = "am-peer-v1";
-const MAX_BATCH_BYTES = 8 *  1024 * 1024;
+const MAX_BATCH_BYTES = 8 * 1024 * 1024;
+const MAX_CONTROL_BYTES = 1024 * 1024;
+const CONTROL_TYPES = new Set(["domain-key-rotation", "domain-key-provision"]);
 
 function listen(target, type, handler) {
   if (typeof target.addEventListener === "function") target.addEventListener(type, handler);
@@ -19,6 +21,8 @@ export class PeerChannel {
   #receiveQueue = Promise.resolve();
   #maxFrameChars;
   #pendingAcks = new Map();
+  #pendingControls = new Map();
+  #controlListeners = new Map();
   #incoming = new Map();
   #closed = false;
   #ready = false;
@@ -77,12 +81,30 @@ export class PeerChannel {
     }
   }
 
+  onControl(type, callback) {
+    if (!CONTROL_TYPES.has(type)) throw new TypeError("Unsupported control message type");
+    if (typeof callback !== "function") throw new TypeError("Control handler must be a function");
+    const listeners = this.#controlListeners.get(type) ?? new Set(); listeners.add(callback); this.#controlListeners.set(type, listeners);
+    return () => listeners.delete(callback);
+  }
+  async sendControl(type, payload) {
+    if (!CONTROL_TYPES.has(type)) throw new TypeError("Unsupported control message type");
+    if (!this.#ready) throw new Error("Peer channel handshake is not complete");
+    const encoded = JSON.stringify(payload);
+    if (new TextEncoder().encode(encoded).byteLength > MAX_CONTROL_BYTES) throw new RangeError("Control payload exceeds the 1 MiB limit");
+    const controlId = makeId();
+    const ack = new Promise((resolve, reject) => this.#pendingControls.set(controlId, { resolve, reject }));
+    try { await this.#send({ protocol: PROTOCOL, type: "control", controlId, controlType: type, payload }); return await ack; }
+    finally { this.#pendingControls.delete(controlId); }
+  }
   close(reason = new Error("Peer channel closed")) {
     if (this.#closed) return;
     this.#closed = true;
     this.#readyReject?.(reason);
     for (const pending of this.#pendingAcks.values()) pending.reject(reason);
+    for (const pending of this.#pendingControls.values()) pending.reject(reason);
     this.#pendingAcks.clear();
+    this.#pendingControls.clear();
     this.#incoming.clear();
   }
 
@@ -120,6 +142,22 @@ export class PeerChannel {
     if (message.type === "hello-ack") {
       if (message.deviceId === this.#deviceId) return;
       this.#ready = true; this.#readyResolve?.(); return;
+    }
+    if (message.type === "control-ack" && typeof message.controlId === "string") {
+      const pending = this.#pendingControls.get(message.controlId);
+      if (pending) { if (typeof message.error === "string") pending.reject(new Error(message.error)); else pending.resolve(message.result); }
+      return;
+    }
+    if (message.type === "control" && typeof message.controlId === "string" && CONTROL_TYPES.has(message.controlType)) {
+      try {
+        const handlers = [...(this.#controlListeners.get(message.controlType) ?? [])];
+        if (!handlers.length) throw new Error("No handler registered for control message");
+        let result; for (const handler of handlers) result = await handler(message.payload);
+        await this.#send({ protocol: PROTOCOL, type: "control-ack", controlId: message.controlId, result });
+      } catch (error) {
+        await this.#send({ protocol: PROTOCOL, type: "control-ack", controlId: message.controlId, error: error instanceof Error ? error.message : "Control message rejected" });
+      }
+      return;
     }
     if (message.type === "ack" && typeof message.batchId === "string") {
       this.#pendingAcks.get(message.batchId)?.resolve(message.result);

@@ -59,7 +59,7 @@ test("persistent replica refuses unsigned or unverified revocation operations", 
   const revocation = {
     opId: "rev-1", deviceId: "owner-phone", sequence: 1,
     kind: "device.revocation", createdAt: "2026-12-18T00:00:00.000Z",
-    payload: { targetDeviceId: "lost-phone", issuerRole: "owner", issuedAt: 1000, reason: "Lost device", signature: "A".repeat(88) }
+    payload: { targetDeviceId: "lost-phone", targetRole: "cashier", issuerRole: "owner", issuedAt: 1000, reason: "Lost device", signature: "A".repeat(88) }
   };
   await assert.rejects(replica.applyBatch([revocation]), /Unverified/);
   assert.equal(journal.operations.size, 0);

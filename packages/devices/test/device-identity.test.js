@@ -24,7 +24,7 @@ test("device identity persists encrypted and signs verifiable messages", async (
 });
 test("only an owner-signed revocation from a trusted identity verifies", async () => {
   const owner = await DeviceIdentity.loadOrCreate({ deviceId: "owner-phone", adapter: new AtomicAdapter(), passphrase });
-  const operation = await createDeviceRevocation({ opId: "revoke-1", sequence: 1, targetDeviceId: "cashier-phone", issuedAt: 1000, reason: "Device lost", identity: owner });
+  const operation = await createDeviceRevocation({ opId: "revoke-1", sequence: 1, targetDeviceId: "cashier-phone", targetRole: "cashier", issuedAt: 1000, reason: "Device lost", identity: owner });
   const issuer = { deviceId: "owner-phone", role: "owner", publicKeyJwk: owner.publicKeyJwk };
   assert.equal(await verifyDeviceRevocation(operation, { issuerDeviceId: issuer.deviceId, issuerRole: issuer.role, issuerPublicKeyJwk: issuer.publicKeyJwk }), true);
   assert.equal(await verifyDeviceRevocation(operation, { issuerDeviceId: issuer.deviceId, issuerRole: "manager", issuerPublicKeyJwk: issuer.publicKeyJwk }), false);
@@ -33,14 +33,15 @@ test("only an owner-signed revocation from a trusted identity verifies", async (
 });
 test("issuer rotates shared domain keys once and peers import the same key bundle", async () => {
   const owner = await DeviceIdentity.loadOrCreate({ deviceId: "owner-phone", adapter: new AtomicAdapter(), passphrase });
-  const operation = await createDeviceRevocation({ opId: "revoke-cashier-1", sequence: 1, targetDeviceId: "cashier-phone", issuedAt: 2000, identity: owner });
+  const operation = await createDeviceRevocation({ opId: "revoke-cashier-1", sequence: 1, targetDeviceId: "cashier-phone", targetRole: "cashier", issuedAt: 2000, identity: owner });
   const records = [{ deviceId: "cashier-phone", role: "cashier", revokedAt: null }];
   const registry = {
     async list() { return records.map((record) => ({ ...record })); },
-    async revoke(deviceId, now) {
+    async revokeOrRecord({ deviceId, role, now }) {
       const record = records.find((item) => item.deviceId === deviceId);
-      if (!record || record.revokedAt) return false;
-      record.revokedAt = now; return true;
+      if (!record || record.revokedAt) return { changed: false, tombstone: false };
+      if (record.role !== role) throw new Error("role mismatch");
+      record.revokedAt = now; return { changed: true, tombstone: false };
     }
   };
   const applied = await applyDeviceRevocation({
@@ -59,7 +60,7 @@ test("issuer rotates shared domain keys once and peers import the same key bundl
   const bundle = await rotateRevokedDeviceDomains({ targetRole: applied.targetRole, keyring: keyringA, rotationId: operation.opId });
   const imported = [];
   const keyringB = { async importKey(item) { imported.push(item); return { imported: true, domain: item.domain }; } };
-  await importRevokedDeviceDomainKeys({ rotationId: operation.opId, rotationKeys: bundle, keyring: keyringB });
+  await importRevokedDeviceDomainKeys({ rotationId: operation.opId, rotationKeys: bundle, keyring: keyringB, expectedDomains: ["sales"] });
   assert.equal(imported.length, 1);
   assert.equal(imported[0].domain, "sales");
   assert.equal(imported[0].rawKey, bundle[0].rawKey);
