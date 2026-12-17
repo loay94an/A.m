@@ -11,7 +11,8 @@
     "./pairing-handshake": "./src/pairing-handshake.js",
     "./persistent-replica": "./src/persistent-replica.js",
     "./replication-tracker": "./src/replication-tracker.js",
-    "./signaling-client": "./src/signaling-client.js"
+    "./signaling-client": "./src/signaling-client.js",
+    "./peer-connection-session": "./src/peer-connection-session.js"
   },
   "dependencies": { "@am/domain": "0.1.0" }
 }
