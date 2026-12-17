@@ -38,15 +38,24 @@
   }
  }catch(e){audit.push({stage:"REST",reason:String(e)});}
  if(!urls.size){
-  for(const path of ["wp-sitemap.xml","wp-sitemap-posts-post-1.xml","sitemap_index.xml",""]){
+  const seenMaps=new Set(),queue=["wp-sitemap.xml","sitemap_index.xml","wp-sitemap-posts-post-1.xml"];
+  while(queue.length&&seenMaps.size<80&&!stop){
+   const path=queue.shift(),mapUrl=new URL(path,base).href;
+   if(seenMaps.has(mapUrl))continue;seenMaps.add(mapUrl);
    try{
-    const txt=await(await get(new URL(path,base))).text();
-    const xml=new DOMParser().parseFromString(txt,"application/xml");
-    xml.querySelectorAll("loc").forEach(n=>{if(/^https?:/.test(n.textContent))urls.add(n.textContent.trim());});
-    const doc=new DOMParser().parseFromString(txt,"text/html");
-    doc.querySelectorAll("a[href]").forEach(a=>{const u=new URL(a.href);if(u.origin===location.origin&&!/\/(category|tag|author|page)\//.test(u.pathname)&&u.pathname!=="/")urls.add(u.href);});
-    if(urls.size)break;
+    const txt=await(await get(mapUrl)).text(),xml=new DOMParser().parseFromString(txt,"application/xml");
+    if(xml.querySelector("parsererror"))throw Error("Invalid sitemap XML");
+    xml.querySelectorAll("loc").forEach(n=>{
+     const u=n.textContent.trim();if(!/^https?:/.test(u))return;
+     if(/\\.xml(?:$|\\?)/i.test(u)){if(!seenMaps.has(u))queue.push(u);}
+     else{try{const x=new URL(u);if(x.origin===location.origin&&!/\\/(category|tag|author|page)\\//.test(x.pathname))urls.add(x.href);}catch{}}
+    });
    }catch(e){audit.push({stage:"sitemap",path,reason:String(e)});}
+  }
+  if(!urls.size){
+   try{const doc=new DOMParser().parseFromString(await(await get(base)).text(),"text/html");
+    doc.querySelectorAll("a[href]").forEach(a=>{const u=new URL(a.href);if(u.origin===location.origin&&!/\\/(category|tag|author|page)\\//.test(u.pathname)&&u.pathname!=="/")urls.add(u.href);});
+   }catch(e){audit.push({stage:"homepage-links",reason:String(e)});}
   }
  }
  if(!urls.size)throw Error("تعذر قراءة فهرس الموقع من جلسة المتصفح الحالية. افتح الموقع بصورة طبيعية ثم أعد المحاولة.");
@@ -83,11 +92,11 @@
    }
    if(saved.length<2){audit.push({url,title,status:"excluded",reason:"less than 2 verified images",image_count:saved.length});continue;}
    const cat=cats.slice(0,10).find(x=>x[1].test(norm(title)))?.[0]||cats[10][0];
-   const clone=article.cloneNode(true),map=new Map(saved.map(x=>[x.url,x.path]));
-   clone.querySelectorAll("img").forEach(im=>{const raw=im.getAttribute("data-full-url")||im.getAttribute("data-large-file")||im.getAttribute("data-src")||im.getAttribute("data-lazy-src")||im.getAttribute("src");if(raw){const p=map.get(new URL(raw,url).href);if(p){im.src="../../"+p;im.removeAttribute("srcset");}}});
    const p=cat+"/"+slug(title)+"/index.html";
-   add(p,'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>body{font:16px/1.6 system-ui;max-width:1000px;margin:auto;padding:16px}img{max-width:100%;height:auto;display:block;margin:14px auto}</style><h1>'+title+'</h1><p>المصدر: <a href="'+url+'">'+url+'</a></p>'+clone.innerHTML+'</html>');
-   models.push({title,url,category:cat,page:p,images:saved.map(x=>x.path),image_count:saved.length});
+   const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+   const gallery=saved.map((x,n)=>'<figure><img src="../../'+x.path+'" alt="'+esc(title)+' - صورة '+(n+1)+'"><figcaption>الصورة '+(n+1)+'</figcaption></figure>').join("");
+   add(p,'<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style>body{font:16px/1.6 system-ui;max-width:1000px;margin:auto;padding:16px;background:#f7f7f7;color:#17212b}header,figure{background:white;border-radius:10px;padding:12px;margin:12px 0}img{max-width:100%;height:auto;display:block;margin:auto}figcaption{text-align:center;color:#667}</style><header><h1>'+esc(title)+'</h1><p>صور الموديل والباترونات المحفوظة محلياً: '+saved.length+'</p></header>'+gallery+'<p>المصدر الأصلي: <a href="'+esc(url)+'">'+esc(url)+'</a></p></html>');
+   models.push({title,url,category:cat,page:p,images:saved.map(x=>x.path),cover_image:saved[0]?.path||null,image_count:saved.length});
    audit.push({url,title,status:"accepted",category:cat,image_count:saved.length});
   }catch(e){audit.push({url,status:"error",reason:String(e)});}
   bar.style.width=Math.round(i/pages.length*100)+"%";
