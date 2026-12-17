@@ -30,7 +30,9 @@ export async function createPairingOffer({ deviceId, now = Date.now(), ttlMs = D
  const pairingSecret = randomBytes(32); const sessionId = randomBytes(16); const inviteId = toBase64Url(randomBytes(18)); const expiresAt = now + ttlMs;
  const payload = { version: 1, inviteId, deviceId, sessionId: toBase64Url(sessionId), secret: toBase64Url(pairingSecret), expiresAt };
  const qrText = SCHEME + encodeText(JSON.stringify(payload));
- const cipher = await PeerSessionCipher.create({ pairingSecret, sessionId, role: "initiator" }); pairingSecret.fill(0);
+ let cipher;
+ try { cipher = await PeerSessionCipher.create({ pairingSecret, sessionId, role: "initiator" }); }
+ finally { pairingSecret.fill(0); }
  let claimed = false; let expired = false;
  return Object.freeze({
   qrText, inviteId, expiresAt, cipher,
@@ -49,8 +51,9 @@ export async function createPairingOffer({ deviceId, now = Date.now(), ttlMs = D
 export async function acceptPairingQr(qrText, { deviceId, now = Date.now() } = {}) {
  validateDeviceId(deviceId); if (!Number.isSafeInteger(now) || now < 0) throw new TypeError("now must be a valid timestamp");
  const payload = parsePayload(qrText, now); if (payload.deviceId === deviceId) throw new Error("A device cannot pair with itself");
- const cipher = await PeerSessionCipher.create({ pairingSecret: payload.pairingSecret, sessionId: payload.sessionId, role: "responder" });
- payload.pairingSecret.fill(0);
+ let cipher;
+ try { cipher = await PeerSessionCipher.create({ pairingSecret: payload.pairingSecret, sessionId: payload.sessionId, role: "responder" }); }
+ finally { payload.pairingSecret.fill(0); }
  return Object.freeze({ inviteId: payload.inviteId, inviterDeviceId: payload.deviceId, localDeviceId: deviceId, expiresAt: payload.expiresAt, cipher });
 }
 export const PAIRING_QR_SCHEME = SCHEME;
