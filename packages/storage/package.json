@@ -1,0 +1,8 @@
+{
+  "name": "@am/storage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/encrypted-snapshot-store.js",
+  "dependencies": { "@am/security": "0.1.0" }
+}
