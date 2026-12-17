@@ -1,0 +1,60 @@
+name: Download all public Marlene Mukai models
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_posts:
+        description: "Maximum sitemap pages to inspect (0 = all)"
+        required: false
+        default: "0"
+  push:
+    branches: [marlene-mukai-archive]
+    paths:
+      - "marlene-mukai-moldes/scripts/download_all_public_models.py"
+      - ".github/workflows/download-all-public-models.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: marlene-mukai-archive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install requests beautifulsoup4 pillow reportlab
+      - name: Download original images and assemble model PDFs
+        env:
+          MAX_POSTS: ${{ inputs.max_posts || '0' }}
+        run: |
+          if [ "$MAX_POSTS" = "0" ]; then
+            python marlene-mukai-moldes/scripts/download_all_public_models.py --output marlene-mukai-moldes/output/BULK-DOWNLOAD
+          else
+            python marlene-mukai-moldes/scripts/download_all_public_models.py --output marlene-mukai-moldes/output/BULK-DOWNLOAD --max-posts "$MAX_POSTS"
+          fi
+      - name: Verify archive contents
+        run: |
+          test -s marlene-mukai-moldes/marlene-mukai-all-public-models.zip
+          python - <<'PY'
+          import zipfile
+          p='marlene-mukai-moldes/marlene-mukai-all-public-models.zip'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              names=z.namelist()
+              assert any(n.lower().endswith('.pdf') for n in names), 'No model PDFs'
+              assert any(n.lower().endswith(('.jpg','.jpeg','.png','.webp')) for n in names), 'No original images'
+              print('ZIP verified:',len(names),'files')
+          PY
+      - name: Upload complete archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: marlene-mukai-all-public-models
+          path: marlene-mukai-moldes/marlene-mukai-all-public-models.zip
+          if-no-files-found: error
+          retention-days: 30
