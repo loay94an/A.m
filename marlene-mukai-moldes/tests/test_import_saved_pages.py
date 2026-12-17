@@ -24,7 +24,7 @@ class OfflineImportTest(unittest.TestCase):
             site_root_media = root / "assets" / "root-pattern.jpg"
             page.parent.mkdir()
             media.parent.mkdir()
-            site_root_media.parent.mkdir(exist_ok=True)
+            site_root_media.parent.mkdir(parents=True, exist_ok=True)
             media.write_bytes(b"image")
             site_root_media.write_bytes(b"image")
             self.assertEqual(importer.local_asset("assets/pattern.jpg", page, root), media)
