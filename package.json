@@ -6,7 +6,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "node --test",
-    "check": "node --check packages/domain/src/operation.js && node --check packages/sync/src/replica.js && node --check packages/sync/src/peer-channel.js && node --check packages/sync/src/session-cipher.js"
+    "check": "node --check packages/domain/src/operation.js && node --check packages/sync/src/replica.js && node --check packages/sync/src/peer-channel.js && node --check packages/sync/src/session-cipher.js && node --check packages/sync/src/pairing.js"
   },
   "engines": { "node": ">=22" }
 }
