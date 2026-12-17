@@ -45,3 +45,5 @@ Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restr
 - Keep ZIPs from the two domains separate during initial collection; deduplicate only after preserving each source URL/domain.
 - Commits: `f726bf9594ddc96de86b11a98b6f1003025d09d9` (index crawling + iframe fallback), `5df33d3f22622714849b7adf141947054db78042` (archive seeds), and the README update in the current branch.
 - These changes are committed but still require a fresh CI run and real browser collection. No downloaded site ZIP or verified full-model count exists yet.
+
+- Follow-up fix `8fd7ab66a010a5f58c7433779fa241fee5a20e5e`: preserve and follow archive pagination links such as `/page/2/?p=cal`, so additional archive pages are not silently skipped.
