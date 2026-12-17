@@ -66,7 +66,7 @@ def parse_ddg_images(query):
             if re.search(r"\.(?:jpe?g|png|webp)(?:[?#]|$)",target,re.I):
                 found.append({"url":target,"title":node.get_text(" ",strip=True),"via":"ddg_result"})
     # DDG may expose image URLs in redirect parameters or page metadata.
-    for value in re.findall(r'https?[^"\\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"\\s<>]*)?',r.text,re.I):
+    for value in re.findall(r'https?[^"\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
         found.append({"url":html.unescape(value.replace("\\u0026","&")),"title":"","via":"ddg_embedded"})
     return found
 
@@ -75,7 +75,7 @@ def parse_google_images(query):
     r=request(url, timeout=35)
     found=[]
     if not r: return found
-    for raw in re.findall(r'https?[^"\\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"\\s<>]*)?',r.text,re.I):
+    for raw in re.findall(r'https?[^"\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\?[^"\s<>]*)?',r.text,re.I):
         found.append({"url":html.unescape(raw.replace("\\u0026","&")),"title":"","via":"google_images"})
     return found
 
@@ -129,7 +129,7 @@ def download_best(candidates, label):
                 data,fmt,size=result
                 return {"data":data,"format":fmt,"size":size,"url":item["url"],"via":via,"candidate_title":item.get("title","")}
             errors.append(url)
-    raise RuntimeError(f"No valid image found for {label}; candidates={len(candidates)}; attempted={len(errors)}")
+    raise RuntimeError(f"No valid image found for {label}; candidates={len(candidates)}; attempted={len(errors)}; recent_network_attempts={json.dumps(attempts[-30:],ensure_ascii=False)}")
 
 # Route 1: direct HTML / WordPress API / public reader. The site is known to return 403
 # from some hosted runners, so route 2 searches public image indexes for the same public assets.
@@ -140,6 +140,7 @@ for url in (PAGE, "https://www.marlenemukaimoldeinfantil.com.br/blusa-moletom-co
         page_html=r.text; break
 if page_html is None:
     for url in (
+        "https://marlenemukaimoldeinfantil-com-br.translate.goog/blusa-moletom-com-capuz/?_x_tr_sl=pt&_x_tr_tl=en&_x_tr_hl=en",
         "https://public-api.wordpress.com/rest/v1.1/sites/marlenemukaimoldeinfantil.com.br/posts/slug:blusa-moletom-com-capuz",
         "https://r.jina.ai/http://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/",
         "https://r.jina.ai/https://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/"
@@ -163,7 +164,7 @@ if page_html:
             article_imgs.append({"url":urljoin(PAGE,src),"title":alt,"via":"direct_html","alt":alt})
 
 # Image-search routes for presentation image and each explicit age-size pattern.
-cover_candidates=[x for x in article_imgs if not re.search(r"\\b(?:tabela|size|tamanho)\\b",x.get("alt",""),re.I)]
+cover_candidates=[x for x in article_imgs if not re.search(r"\b(?:tabela|size|tamanho)\b",x.get("alt",""),re.I)]
 cover_candidates += discover('site:marlenemukaimoldeinfantil.com.br "Blusa moletom com capuz bolso canguru"')
 if not cover_candidates:
     cover_candidates += discover('"Blusa moletom com capuz bolso canguru" Marlene Mukai infantil')
@@ -173,7 +174,7 @@ records=[("cover",None,cover)]
 for size in SIZES:
     matches=[]
     for x in article_imgs:
-        if re.search(rf"blusa\\s+capuz\\s+moletom\\s*{size}\\b",x.get("alt",""),re.I):
+        if re.search(rf"blusa\s+capuz\s+moletom\s*{size}\b",x.get("alt",""),re.I):
             matches.append(x)
     query=f'site:marlenemukaimoldeinfantil.com.br "blusa capuz moletom {size}"'
     matches += discover(query)
