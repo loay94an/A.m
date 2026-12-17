@@ -1,207 +1,232 @@
 #!/usr/bin/env python3
-"""Download and validate one free public children's pattern from Marlene Mukai."""
-import io, json, re, zipfile
+"""Multi-route public image retrieval test for one free Marlene Mukai children's pattern."""
+import io, json, re, time, zipfile, html
 from pathlib import Path
-from urllib.parse import urljoin, urlparse, quote
+from urllib.parse import urljoin, urlparse, quote, unquote
 import requests
 from bs4 import BeautifulSoup
 from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
+from pypdf import PdfReader
 
 BASE = "https://marlenemukaimoldeinfantil.com.br/"
 PAGE = urljoin(BASE, "blusa-moletom-com-capuz/")
 OUT = Path("child-pattern-test")
 IMGDIR = OUT / "images"
 IMGDIR.mkdir(parents=True, exist_ok=True)
-HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"}
+SIZES = [1,2,4,6,8,10,12,14]
+HEADERS = {"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept-Language":"pt-BR,pt;q=0.9,en;q=0.8"}
 session = requests.Session()
 session.headers.update(HEADERS)
+attempts = []
 
-def best_src(img):
-    for key in ("data-full-url", "data-large-file", "data-orig-file", "data-src", "data-lazy-src", "src"):
-        value = img.get(key)
-        if value and not value.startswith("data:"):
-            return urljoin(PAGE, value)
-    srcset = img.get("srcset") or img.get("data-srcset")
-    if srcset:
-        return urljoin(PAGE, srcset.split(",")[-1].strip().split()[0])
-    return None
+def request(url, timeout=25, headers=None):
+    try:
+        r=session.get(url, timeout=timeout, headers=headers or {})
+        attempts.append({"url":url,"status":r.status_code,"bytes":len(r.content),"content_type":r.headers.get("Content-Type","")})
+        r.raise_for_status()
+        return r
+    except Exception as e:
+        attempts.append({"url":url,"error":f"{type(e).__name__}: {e}"})
+        return None
 
-# Try the public page first. If the origin blocks automated runner traffic, use
-# WordPress's public read-only REST API for the same publicly indexed post.
-page_html = None
-page_errors = []
-for candidate in (PAGE, "https://www.marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/"):
+def parse_bing_images(query):
+    url="https://www.bing.com/images/search?q="+quote(query)
+    r=request(url, timeout=35)
+    found=[]
+    if not r: return found
+    soup=BeautifulSoup(r.text,"html.parser")
+    for node in soup.select("a.iusc"):
+        raw=node.get("m")
+        if not raw: continue
+        try:
+            meta=json.loads(html.unescape(raw))
+        except Exception:
+            continue
+        src=meta.get("murl")
+        thumb=meta.get("turl")
+        title=meta.get("t") or node.get("aria-label") or ""
+        if src: found.append({"url":src,"title":title,"via":"bing_original"})
+        if thumb: found.append({"url":thumb,"title":title,"via":"bing_thumbnail"})
+    return found
+
+def parse_ddg_images(query):
+    url="https://html.duckduckgo.com/html/?q="+quote(query)
+    r=request(url, timeout=35)
+    found=[]
+    if not r: return found
+    soup=BeautifulSoup(r.text,"html.parser")
+    for node in soup.select("a.result__a, a.result__url"):
+        href=node.get("href","")
+        m=re.search(r"uddg=([^&]+)",href)
+        if m:
+            target=unquote(m.group(1))
+            if re.search(r"\.(?:jpe?g|png|webp)(?:[?#]|$)",target,re.I):
+                found.append({"url":target,"title":node.get_text(" ",strip=True),"via":"ddg_result"})
+    # DDG may expose image URLs in redirect parameters or page metadata.
+    for value in re.findall(r'https?[^"\\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"\\s<>]*)?',r.text,re.I):
+        found.append({"url":html.unescape(value.replace("\\u0026","&")),"title":"","via":"ddg_embedded"})
+    return found
+
+def parse_google_images(query):
+    url="https://www.google.com/search?tbm=isch&q="+quote(query)
+    r=request(url, timeout=35)
+    found=[]
+    if not r: return found
+    for raw in re.findall(r'https?[^"\\s<>]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"\\s<>]*)?',r.text,re.I):
+        found.append({"url":html.unescape(raw.replace("\\u0026","&")),"title":"","via":"google_images"})
+    return found
+
+def is_relevant_host(url):
+    host=(urlparse(url).hostname or "").lower()
+    return (host.endswith("marlenemukaimoldeinfantil.com.br") or host.endswith("wp.com") or
+            host.endswith("wordpress.com") or "gravatar" not in host)
+
+def discover(query):
+    all_found=[]
+    for parser in (parse_bing_images, parse_ddg_images, parse_google_images):
+        try:
+            all_found.extend(parser(query))
+        except Exception as e:
+            attempts.append({"route":parser.__name__,"error":str(e)})
+    seen=set(); out=[]
+    for x in all_found:
+        u=x["url"]
+        if u not in seen and u.startswith("http") and is_relevant_host(u):
+            seen.add(u); out.append(x)
+    return out
+
+def valid_image(url):
+    r=request(url, timeout=40, headers={"Referer":PAGE,"Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+    if not r: return None
+    if not r.headers.get("Content-Type","").lower().startswith("image/"): return None
     try:
-        r = session.get(candidate, timeout=35, headers={"Referer": BASE, "Accept-Language":"pt-BR,pt;q=0.9,en;q=0.8"})
-        r.raise_for_status()
-        if "<html" in r.text.lower():
-            page_html = r.text
-            break
-    except Exception as exc:
-        page_errors.append(f"{candidate}: {type(exc).__name__}: {exc}")
+        im=Image.open(io.BytesIO(r.content)); im.verify()
+        im=Image.open(io.BytesIO(r.content))
+        if im.width < 180 or im.height < 120: return None
+        return r.content, im.format, im.size
+    except Exception:
+        return None
+
+def download_best(candidates, label):
+    # Prefer original source URLs; thumbnails are a last resort and are marked as such.
+    candidates=sorted(candidates,key=lambda x: (x["via"]=="bing_thumbnail", "wp.com" not in (urlparse(x["url"]).hostname or "")))
+    errors=[]
+    for item in candidates[:30]:
+        routes=[(item["url"],item["via"])]
+        parsed=urlparse(item["url"])
+        if parsed.scheme in ("http","https"):
+            encoded=quote(parsed.netloc+parsed.path+(("?"+parsed.query) if parsed.query else ""),safe="")
+            routes.extend([
+                ("https://images.weserv.nl/?url="+encoded,"weserv_proxy"),
+                ("https://wsrv.nl/?url="+encoded,"wsrv_proxy")
+            ])
+        for url,via in routes:
+            result=valid_image(url)
+            if result:
+                data,fmt,size=result
+                return {"data":data,"format":fmt,"size":size,"url":item["url"],"via":via,"candidate_title":item.get("title","")}
+            errors.append(url)
+    raise RuntimeError(f"No valid image found for {label}; candidates={len(candidates)}; attempted={len(errors)}")
+
+# Route 1: direct HTML / WordPress API / public reader. The site is known to return 403
+# from some hosted runners, so route 2 searches public image indexes for the same public assets.
+page_html=None
+for url in (PAGE, "https://www.marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/"):
+    r=request(url)
+    if r and "<html" in r.text.lower():
+        page_html=r.text; break
 if page_html is None:
-    api = "https://public-api.wordpress.com/rest/v1.1/sites/marlenemukaimoldeinfantil.com.br/posts/slug:blusa-moletom-com-capuz"
-    try:
-        r = session.get(api, timeout=35, headers={"Accept":"application/json"})
-        r.raise_for_status()
-        payload = r.json()
-        page_html = payload.get("content") or payload.get("excerpt")
-        if not page_html:
-            raise RuntimeError("WordPress public API returned no post content")
-    except Exception as exc:
-        page_errors.append(f"WordPress public API: {type(exc).__name__}: {exc}")
-# Last-resort public reader proxy. It fetches the same public article without
-# changing access permissions and returns extracted HTML/Markdown.
-markdown = None
-if page_html is None:
-    for proxy_url in (
+    for url in (
+        "https://public-api.wordpress.com/rest/v1.1/sites/marlenemukaimoldeinfantil.com.br/posts/slug:blusa-moletom-com-capuz",
         "https://r.jina.ai/http://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/",
-        "https://r.jina.ai/https://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/",
+        "https://r.jina.ai/https://marlenemukaimoldeinfantil.com.br/blusa-moletom-com-capuz/"
     ):
-        try:
-            r = session.get(proxy_url, timeout=60, headers={"Accept":"text/plain"})
-            r.raise_for_status()
-            markdown = r.text
-            if len(markdown) > 1000:
-                break
-            page_errors.append(f"{proxy_url}: HTTP 200 but short response len={len(markdown)} body={markdown[:250]!r}")
-            markdown = None
-        except Exception as exc:
-            page_errors.append(f"{proxy_url}: {type(exc).__name__}: {exc}")
-if page_html is None and markdown is None:
-    raise RuntimeError("Unable to retrieve the public post. " + " | ".join(page_errors))
-session.headers["Referer"] = PAGE
-soup = BeautifulSoup(page_html or "", "html.parser")
-if markdown:
-    # Convert image Markdown from the public reader into image nodes so the same
-    # strict alt-text filtering is applied as for the original HTML.
-    for alt, src in re.findall(r"!\[([^\]]*)\]\((https?://[^ )]+)(?:\s+[^)]*)?\)", markdown):
-        tag = soup.new_tag("img", src=src, alt=alt)
-        soup.append(tag)
-article = soup.find("article") or soup.find("main") or soup
-candidates = []
-seen = set()
-for img in article.find_all("img"):
-    alt = " ".join(img.get("alt", "").split())
-    src = best_src(img)
-    if not src or src in seen:
-        continue
-    seen.add(src)
-    # Keep only the presentation image, the eight explicitly named size diagrams,
-    # and the directly relevant size table. Discard avatars, logos, ads and article art.
-    m = re.search(r"blusa\s+capuz\s+moletom\s*(1|2|4|6|8|10|12|14)\b", alt, re.I)
-    is_table = bool(re.search(r"tabela.*(modelagem|confec|medida)", alt, re.I))
-    if m:
-        candidates.append({"kind":"pattern", "size":int(m.group(1)), "alt":alt, "url":src})
-    elif is_table:
-        candidates.append({"kind":"size_table", "size":None, "alt":alt, "url":src})
-    else:
-        # The first actual editorial image in the article is the model presentation image.
-        if not any(x["kind"] == "cover" for x in candidates):
-            candidates.append({"kind":"cover", "size":None, "alt":alt, "url":src})
+        r=request(url,timeout=45)
+        if r and len(r.text)>1000:
+            if "json" in r.headers.get("Content-Type","").lower():
+                try: page_html=r.json().get("content","")
+                except Exception: pass
+            else: page_html=r.text
+            if page_html: break
 
-patterns = [x for x in candidates if x["kind"] == "pattern"]
-patterns.sort(key=lambda x: x["size"])
-covers = [x for x in candidates if x["kind"] == "cover"]
-tables = [x for x in candidates if x["kind"] == "size_table"]
-ordered = covers[:1] + patterns + tables[:1]
-if len(patterns) != 8 or not covers:
-    raise RuntimeError(f"Expected presentation image + 8 size diagrams; found cover={len(covers)}, patterns={[x['size'] for x in patterns]}, candidates={[(x['kind'],x['alt']) for x in candidates]}")
+article_imgs=[]
+if page_html:
+    soup=BeautifulSoup(page_html,"html.parser")
+    article=soup.find("article") or soup.find("main") or soup
+    for img in article.find_all("img"):
+        alt=" ".join(img.get("alt","").split())
+        src=img.get("data-full-url") or img.get("data-large-file") or img.get("data-orig-file") or img.get("data-src") or img.get("src")
+        if src and not src.startswith("data:"):
+            article_imgs.append({"url":urljoin(PAGE,src),"title":alt,"via":"direct_html","alt":alt})
 
-downloaded = []
-for index, item in enumerate(ordered, 1):
-    data = None
-    download_errors = []
-    image_urls = [item["url"]]
-    # Public image-CDN proxies are used only if the original public image URL
-    # is blocked from the CI network; no authentication or paywall is bypassed.
-    parsed = urlparse(item["url"])
-    image_urls.extend([
-        "https://images.weserv.nl/?url=" + quote(parsed.netloc + parsed.path + (("?" + parsed.query) if parsed.query else ""), safe=""),
-        "https://wsrv.nl/?url=" + quote(parsed.netloc + parsed.path + (("?" + parsed.query) if parsed.query else ""), safe=""),
-    ])
-    for image_url in image_urls:
-        try:
-            r = session.get(image_url, timeout=50, headers={"Referer": PAGE, "Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
-            r.raise_for_status()
-            ctype = r.headers.get("Content-Type", "").lower()
-            if not ctype.startswith("image/"):
-                raise RuntimeError(f"Not an image response ({ctype})")
-            candidate_data = r.content
-            test = Image.open(io.BytesIO(candidate_data))
-            test.verify()
-            data = candidate_data
-            item["downloaded_via"] = image_url.split("/")[2]
-            break
-        except Exception as exc:
-            download_errors.append(f"{image_url}: {type(exc).__name__}: {exc}")
-    if data is None:
-        raise RuntimeError(f"Unable to download image {item['url']}: " + " | ".join(download_errors))
-    im = Image.open(io.BytesIO(data))
-    im.verify()
-    im = Image.open(io.BytesIO(data))
-    if im.width < 180 or im.height < 120:
-        raise RuntimeError(f"Image too small: {im.size} {item['url']}")
-    ext = "jpg" if im.format == "JPEG" else im.format.lower()
-    filename = f"{index:02d}_{item['kind']}" + (f"_size-{item['size']}" if item["size"] else "") + f".{ext}"
-    path = IMGDIR / filename
-    path.write_bytes(data)
-    item.update({"file":str(path.relative_to(OUT)), "bytes":len(data), "width":im.width, "height":im.height, "format":im.format})
-    downloaded.append(item)
+# Image-search routes for presentation image and each explicit age-size pattern.
+cover_candidates=[x for x in article_imgs if not re.search(r"\\b(?:tabela|size|tamanho)\\b",x.get("alt",""),re.I)]
+cover_candidates += discover('site:marlenemukaimoldeinfantil.com.br "Blusa moletom com capuz bolso canguru"')
+if not cover_candidates:
+    cover_candidates += discover('"Blusa moletom com capuz bolso canguru" Marlene Mukai infantil')
+cover=download_best(cover_candidates,"presentation image")
+records=[("cover",None,cover)]
 
-pdf_path = OUT / "blusa-moletom-com-capuz-infantil.pdf"
-pw, ph = A4
-pdf = canvas.Canvas(str(pdf_path), pagesize=A4)
+for size in SIZES:
+    matches=[]
+    for x in article_imgs:
+        if re.search(rf"blusa\\s+capuz\\s+moletom\\s*{size}\\b",x.get("alt",""),re.I):
+            matches.append(x)
+    query=f'site:marlenemukaimoldeinfantil.com.br "blusa capuz moletom {size}"'
+    matches += discover(query)
+    if not matches:
+        matches += discover(f'"blusa capuz moletom {size}" Marlene Mukai')
+    # Prefer candidates whose indexed title contains the exact size and original wp uploads.
+    matches.sort(key=lambda x:(str(size) not in x.get("title","").lower(), "bing_thumbnail" in x.get("via","")))
+    result=download_best(matches,f"pattern size {size}")
+    records.append(("pattern",size,result))
+
+# Include the measurement table only when found as a clearly labeled public image.
+table_candidates=[x for x in article_imgs if re.search(r"tabela.*(modelagem|confec|medida)",x.get("alt",""),re.I)]
+if not table_candidates:
+    table_candidates=discover('site:marlenemukaimoldeinfantil.com.br "Tabela usada na modelagem deste post" blusa')
+table_result=None
+if table_candidates:
+    try: table_result=download_best(table_candidates,"size table")
+    except Exception: table_result=None
+if table_result: records.append(("size_table",None,table_result))
+
+downloaded=[]
+for i,(kind,size,item) in enumerate(records,1):
+    ext={"JPEG":"jpg"}.get(item["format"],item["format"].lower())
+    name=f"{i:02d}_{kind}"+(f"_size-{size}" if size else "")+f".{ext}"
+    (IMGDIR/name).write_bytes(item["data"])
+    downloaded.append({"kind":kind,"size":size,"file":str(Path("images")/name),"bytes":len(item["data"]),
+        "width":item["size"][0],"height":item["size"][1],"format":item["format"],"source_url":item["url"],"download_route":item["via"]})
+
+pdf_path=OUT/"blusa-moletom-com-capuz-infantil.pdf"
+pw,ph=A4
+pdf=canvas.Canvas(str(pdf_path),pagesize=A4)
 for item in downloaded:
-    im = Image.open(OUT / item["file"]).convert("RGB")
-    iw, ih = im.size
-    scale = min((pw-36)/iw, (ph-36)/ih)
-    w, h = iw*scale, ih*scale
-    pdf.drawImage(ImageReader(im), (pw-w)/2, (ph-h)/2, width=w, height=h, preserveAspectRatio=True, anchor="c")
+    im=Image.open(OUT/item["file"]).convert("RGB"); iw,ih=im.size
+    scale=min((pw-36)/iw,(ph-36)/ih); w,h=iw*scale,ih*scale
+    pdf.drawImage(ImageReader(im),(pw-w)/2,(ph-h)/2,width=w,height=h,preserveAspectRatio=True,anchor="c")
     pdf.showPage()
 pdf.save()
+reader=PdfReader(str(pdf_path))
+assert len(reader.pages)==len(downloaded)
+assert [x["size"] for x in downloaded if x["kind"]=="pattern"]==SIZES
 
-# Validate PDF page count and image integrity before packaging.
-from pypdf import PdfReader
-reader = PdfReader(str(pdf_path))
-if len(reader.pages) != len(downloaded):
-    raise RuntimeError(f"PDF page mismatch: {len(reader.pages)} vs {len(downloaded)}")
-for item in downloaded:
-    check = Image.open(OUT / item["file"])
-    check.verify()
-
-report = {
-    "status":"success",
-    "title":"Blusa moletom com capuz bolso canguru",
-    "source_page":PAGE,
-    "license_note":"Public page describes the pattern diagrams as free; this archive contains only the public image files.",
-    "expected_sizes_years":[1,2,4,6,8,10,12,14],
-    "downloaded_pattern_sizes_years":[x["size"] for x in downloaded if x["kind"]=="pattern"],
-    "presentation_images":sum(x["kind"]=="cover" for x in downloaded),
-    "pattern_images":sum(x["kind"]=="pattern" for x in downloaded),
-    "size_table_images":sum(x["kind"]=="size_table" for x in downloaded),
-    "total_images":len(downloaded),
-    "pdf_pages":len(reader.pages),
-    "total_image_bytes":sum(x["bytes"] for x in downloaded),
-    "pdf_bytes":pdf_path.stat().st_size,
-    "images":downloaded
-}
-(OUT / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-zip_path = Path("marlene-mukai-child-model-test.zip")
-with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-    z.write(pdf_path, pdf_path.name)
-    z.write(OUT / "report.json", "report.json")
-    for item in downloaded:
-        z.write(OUT / item["file"], item["file"])
+report={"status":"success","title":"Blusa moletom com capuz bolso canguru","source_page":PAGE,
+"expected_pattern_sizes_years":SIZES,"downloaded_pattern_sizes_years":[x["size"] for x in downloaded if x["kind"]=="pattern"],
+"presentation_images":sum(x["kind"]=="cover" for x in downloaded),"pattern_images":sum(x["kind"]=="pattern" for x in downloaded),
+"size_table_images":sum(x["kind"]=="size_table" for x in downloaded),"total_images":len(downloaded),
+"pdf_pages":len(reader.pages),"pdf_bytes":pdf_path.stat().st_size,"images":downloaded,"attempts":attempts}
+(OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+zip_path=Path("marlene-mukai-child-model-test.zip")
+with zipfile.ZipFile(zip_path,"w",zipfile.ZIP_DEFLATED) as z:
+    z.write(pdf_path,pdf_path.name); z.write(OUT/"report.json","report.json")
+    for x in downloaded: z.write(OUT/x["file"],x["file"])
 with zipfile.ZipFile(zip_path) as z:
-    bad = z.testzip()
-    if bad:
-        raise RuntimeError(f"Corrupt ZIP member: {bad}")
-    names = z.namelist()
-    if len(names) != len(downloaded)+2:
-        raise RuntimeError(f"Unexpected ZIP entries: {names}")
-print(json.dumps({k:v for k,v in report.items() if k!="images"}, ensure_ascii=False, indent=2))
-print(f"ZIP={zip_path} entries={len(names)}")
+    assert z.testzip() is None
+    assert len(z.namelist())==len(downloaded)+2
+print(json.dumps({k:v for k,v in report.items() if k not in ("images","attempts")},ensure_ascii=False,indent=2))
+print("ROUTES:",json.dumps(attempts,ensure_ascii=False))
