@@ -1,6 +1,12 @@
 name: Archive Marlene Mukai free patterns
 
 on:
+  push:
+    branches:
+      - marlene-mukai-archive
+    paths:
+      - "marlene-mukai-moldes/scripts/archive_free_patterns.py"
+      - ".github/workflows/archive-marlene-mukai.yml"
   workflow_dispatch:
     inputs:
       max_posts:
@@ -39,6 +45,7 @@ jobs:
         run: |
           cd marlene-mukai-moldes/output
           zip -qr ../marlene-mukai-free-patterns.zip .
+          unzip -t ../marlene-mukai-free-patterns.zip
       - uses: actions/upload-artifact@v4
         with:
           name: marlene-mukai-free-patterns
