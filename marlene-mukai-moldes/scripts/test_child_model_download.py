@@ -65,8 +65,9 @@ if page_html is None:
             r = session.get(proxy_url, timeout=60, headers={"Accept":"text/plain"})
             r.raise_for_status()
             markdown = r.text
-            if len(markdown) > 1000 and ("blusa capuz moletom" in markdown.lower() or "![" in markdown):
+            if len(markdown) > 1000:
                 break
+            page_errors.append(f"{proxy_url}: HTTP 200 but short response len={len(markdown)} body={markdown[:250]!r}")
             markdown = None
         except Exception as exc:
             page_errors.append(f"{proxy_url}: {type(exc).__name__}: {exc}")
