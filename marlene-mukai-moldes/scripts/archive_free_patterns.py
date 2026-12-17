@@ -257,7 +257,7 @@ def main() -> int:
         soup = BeautifulSoup(response.text, "html.parser")
         title_node = soup.select_one("h1.entry-title, article h1, h1")
         title = title_node.get_text(" ", strip=True) if title_node else urlparse(url).path.strip("/")
-        body_node = soup.select_one(".entry-content, .post-content, article")
+        body_node = soup.select_one(".elementor-widget-theme-post-content, .elementor-location-single, .elementor, .entry-content, .post-content, article, main")
         if not body_node:
             print(f"[SKIP] Could not isolate post body: {url}")
             continue
@@ -301,6 +301,9 @@ def main() -> int:
         })
         print(f"[{index}/{len(posts)}] {title}: {len(saved_images)} image(s), {len(saved_original_pdfs)} original PDF(s)")
         time.sleep(max(0.3, args.delay))
+
+    if not catalog or not any(item["images_downloaded"] or item["original_pdfs"] for item in catalog):
+        raise RuntimeError("No complete pattern assets were downloaded; refusing to publish an empty or metadata-only ZIP.")
 
     (output / "CATALOGO" / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
     with (output / "CATALOGO" / "catalog.csv").open("w", newline="", encoding="utf-8-sig") as handle:
