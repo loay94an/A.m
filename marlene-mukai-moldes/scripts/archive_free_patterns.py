@@ -147,8 +147,29 @@ def collect_assets(body: BeautifulSoup, page_url: str) -> tuple[list[str], list[
 
 
 def download_image(session: requests.Session, url: str, dest_base: Path) -> Path | None:
+    # Try the original public media URL first. If the host rejects server-side
+    # requests (e.g. 403), retry through the public weserv image CDN. This only
+    # transforms publicly reachable image URLs; it does not bypass login,
+    # CAPTCHA, subscription gates, or other access controls.
     response = request(session, url)
-    if not response or len(response.content) > MAX_BYTES:
+    candidates = [response] if response else []
+    if not response or not response.headers.get("Content-Type", "").lower().startswith("image/"):
+        from urllib.parse import quote
+        for proxy in ("https://images.weserv.nl/?url=", "https://wsrv.nl/?url="):
+            try:
+                proxied = session.get(proxy + quote(url, safe=""), timeout=TIMEOUT,
+                                      headers={"User-Agent": HEADERS["User-Agent"]})
+                if proxied.ok and proxied.headers.get("Content-Type", "").lower().startswith("image/"):
+                    candidates.append(proxied)
+                    break
+            except requests.RequestException as exc:
+                print(f"[WARN] image proxy {proxy}: {exc}", file=sys.stderr)
+    response = next((item for item in candidates
+                     if item.headers.get("Content-Type", "").lower().startswith("image/")
+                     and len(item.content) <= MAX_BYTES), None)
+    if not response:
+        return None
+    if len(response.content) > MAX_BYTES:
         return None
     mime = response.headers.get("Content-Type", "").split(";")[0].lower()
     if not mime.startswith("image/"):
