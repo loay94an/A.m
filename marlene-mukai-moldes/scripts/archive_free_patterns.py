@@ -26,8 +26,9 @@ FREE_ARCHIVES = [
     urljoin(BASE, "tag/tutorial-de-modelagem/"),
     urljoin(BASE, "tag/modelagem-infantil/"),
     urljoin(BASE, "category/modelagem/"),
+    "https://marlenemukai.com.br/?p=cal",
 ]
-HOST = urlparse(BASE).netloc
+HOSTS = {urlparse(BASE).netloc, "marlenemukai.com.br"}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -67,7 +68,8 @@ def plain(value: str) -> str:
 
 def request(session: requests.Session, url: str) -> requests.Response | None:
     try:
-        response = session.get(url, timeout=TIMEOUT)
+        origin = f"{urlparse(url).scheme}://{urlparse(url).netloc}/"
+        response = session.get(url, timeout=TIMEOUT, headers={"Referer": origin})
         response.raise_for_status()
         return response
     except requests.RequestException as exc:
@@ -77,7 +79,7 @@ def request(session: requests.Session, url: str) -> requests.Response | None:
 
 def same_site(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
-    return host == HOST or host.endswith("." + HOST)
+    return any(host == allowed or host.endswith("." + allowed) for allowed in HOSTS)
 
 
 def discover_posts(session: requests.Session, max_posts: int | None) -> list[str]:
@@ -265,7 +267,9 @@ def main() -> int:
             continue
         tags = [a.get_text(" ", strip=True) for a in soup.select(".post-tags a, .entry-meta a[rel=tag], a[rel=tag]")]
         categories = classify(title, tags)
-        slug = slugify(urlparse(url).path.strip("/").split("/")[-1])
+        source_host = (urlparse(url).hostname or "source").replace(".", "-")
+        source_path = urlparse(url).path.strip("/").split("/")[-1] or "archive-post"
+        slug = slugify(source_host + "-" + source_path)
         image_links, pdf_links = collect_assets(body_node, url)
 
         saved_images: list[Path] = []
