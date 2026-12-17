@@ -47,3 +47,7 @@ Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restr
 - These changes are committed but still require a fresh CI run and real browser collection. No downloaded site ZIP or verified full-model count exists yet.
 
 - Follow-up fix `8fd7ab66a010a5f58c7433779fa241fee5a20e5e`: preserve and follow archive pagination links such as `/page/2/?p=cal`, so additional archive pages are not silently skipped.
+
+- Public-source verification via browser-indexed pages: the second official archive page 1 lists 15 entries; page 2 lists another 15 entries (some are instructional/video posts and must be filtered before counting patterns). The inspected chemise article exposes 15 size-specific pattern sheets (34–62 by even sizes), one seam-allowance sheet, one measurement-chart sheet, and one presentation image: 18 original image assets in total.
+- Direct binary retrieval from this environment was also attempted but failed; therefore no local ZIP has been fabricated. The practical collection path remains running the updated same-origin collector in a browser that can open the site normally.
+- Latest collector pagination fix: `8fd7ab66a010a5f58c7433779fa241fee5a20e5e`; status documentation commit: `34abd9a1bdac1cd9cd36b7752e65186ba6f99b97`.
