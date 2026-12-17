@@ -11,6 +11,7 @@ import { applyDeviceRevocation, verifyDeviceRevocation } from "@am/devices/revoc
 import { connectPairedDevice, deliverPendingRotations } from "./device-pairing.js";
 import { savePendingRotation, loadPendingRotations } from "./pending-rotations.js";
 import { rotateRevokedDeviceDomains } from "@am/devices/revocation";
+import { restoreNativePassphrase, storeNativePassphrase } from "./native-vault-key.js";
 import { hasPermission, filterOperationsForRole } from "@am/domain/authorization";
 
 const NAV = [
@@ -81,19 +82,20 @@ export default function App() {
     event?.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      if (passphrase.length < 12) throw new Error("استخدم عبارة مرور محلية من 12 حرفاً على الأقل.");
       const adapter = new IndexedDbAdapter({ databaseName: "am-local", storeName: "am-vault" });
+      const effectivePassphrase = passphrase || await restoreNativePassphrase(adapter);
+      if (!effectivePassphrase || effectivePassphrase.length < 12) throw new Error("أدخل عبارة مرور من 12 حرفاً على الأقل، أو افتحها بمفتاح Android المحفوظ بعد تسجيل الدخول الأول.");
       let deviceId = await adapter.get("am-device-id");
       if (!deviceId) {
         deviceId = "am-" + crypto.randomUUID();
         await adapter.put("am-device-id", deviceId);
       }
-      const journal = new EncryptedOperationJournal({ adapter, passphrase });
-      const registry = new TrustedDeviceRegistry({ adapter, passphrase });
-      const identity = await DeviceIdentity.loadOrCreate({ deviceId, adapter, passphrase });
+      const journal = new EncryptedOperationJournal({ adapter, passphrase: effectivePassphrase });
+      const registry = new TrustedDeviceRegistry({ adapter, passphrase: effectivePassphrase });
+      const identity = await DeviceIdentity.loadOrCreate({ deviceId, adapter, passphrase: effectivePassphrase });
       let role = await adapter.get("am-local-role");
       if (!role) { role = initialMode === "owner" ? "owner" : "staff"; await adapter.put("am-local-role", role); }
-      const keyringStore = new DomainKeyring({ adapter, passphrase });
+      const keyringStore = new DomainKeyring({ adapter, passphrase: effectivePassphrase });
       const keyring = role === "owner" ? await keyringStore.initialize() : await keyringStore.initializeEmpty();
       const replica = new PersistentReplica({
         journal,
@@ -117,9 +119,13 @@ export default function App() {
         }
       });
       await replica.restore();
-      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role, passphrase });
+      let nativeKeyStoreWarning = false;
+      try { await storeNativePassphrase(adapter, effectivePassphrase); } catch { nativeKeyStoreWarning = true; }
+      setVault({ adapter, journal, registry, keyring, identity, replica, deviceId, role, passphrase: effectivePassphrase });
       setTrustedDevices(await registry.list());
-      setNotice("تم فتح المخزن المحلي المشفر. بيانات العمل لا تُرسل إلى خادم مركزي.");
+      setNotice(nativeKeyStoreWarning
+        ? "تم فتح المخزن، لكن تعذر حفظ عبارة المرور في Android Keystore. أدخلها يدوياً في المرة القادمة."
+        : "تم فتح المخزن المحلي المشفر. بيانات العمل لا تُرسل إلى خادم مركزي.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر فتح المخزن المحلي.");
     } finally { setBusy(false); }
