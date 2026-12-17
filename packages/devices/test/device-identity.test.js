@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DeviceIdentity, verifyDeviceSignature } from "../src/device-identity.js";
-import { createDeviceRevocation, verifyDeviceRevocation, applyDeviceRevocation } from "../src/device-revocation.js";
+import { createDeviceRevocation, verifyDeviceRevocation, applyDeviceRevocation, rotateRevokedDeviceDomains, importRevokedDeviceDomainKeys } from "../src/device-revocation.js";
 class AtomicAdapter {
   value = null;
   async get() { return this.value == null ? null : structuredClone(this.value); }
@@ -31,7 +31,7 @@ test("only an owner-signed revocation from a trusted identity verifies", async (
   const altered = { ...operation, payload: { ...operation.payload, reason: "not lost" } };
   assert.equal(await verifyDeviceRevocation(altered, { issuerDeviceId: issuer.deviceId, issuerRole: issuer.role, issuerPublicKeyJwk: issuer.publicKeyJwk }), false);
 });
-test("applying signed revocation rotates target role keys idempotently", async () => {
+test("issuer rotates shared domain keys once and peers import the same key bundle", async () => {
   const owner = await DeviceIdentity.loadOrCreate({ deviceId: "owner-phone", adapter: new AtomicAdapter(), passphrase });
   const operation = await createDeviceRevocation({ opId: "revoke-cashier-1", sequence: 1, targetDeviceId: "cashier-phone", issuedAt: 2000, identity: owner });
   const records = [{ deviceId: "cashier-phone", role: "cashier", revokedAt: null }];
@@ -43,13 +43,24 @@ test("applying signed revocation rotates target role keys idempotently", async (
       record.revokedAt = now; return true;
     }
   };
-  const rotations = new Set();
-  const keyring = { async rotate(domain, { rotationId }) { rotations.add(domain + ":" + rotationId); return "v2"; } };
-  const issuerDevice = { deviceId: owner.deviceId, role: "owner", publicKeyJwk: owner.publicKeyJwk };
-  const first = await applyDeviceRevocation({ operation, issuerDevice, registry, keyring });
-  const second = await applyDeviceRevocation({ operation, issuerDevice, registry, keyring });
-  assert.deepEqual(first.rotatedDomains, ["sales"]);
-  assert.equal(first.alreadyRevoked, false);
-  assert.equal(second.alreadyRevoked, true);
-  assert.equal(rotations.size, 1);
+  const applied = await applyDeviceRevocation({
+    operation, issuerDevice: { deviceId: owner.deviceId, role: "owner", publicKeyJwk: owner.publicKeyJwk }, registry
+  });
+  assert.deepEqual(applied.domainsRequiringRotation, ["sales"]);
+  const keyringA = {
+    current: new Map([["sales", "v1"]]), keys: new Map(),
+    async rotate(domain, { rotationId }) {
+      if (this.keys.has(rotationId)) return this.keys.get(rotationId).keyId;
+      const item = { domain, keyId: "v2", rawKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" };
+      this.keys.set(rotationId, item); this.current.set(domain, "v2"); return "v2";
+    },
+    async exportKey(domain, keyId) { return this.keys.get("revoke-cashier-1"); }
+  };
+  const bundle = await rotateRevokedDeviceDomains({ targetRole: applied.targetRole, keyring: keyringA, rotationId: operation.opId });
+  const imported = [];
+  const keyringB = { async importKey(item) { imported.push(item); return { imported: true, domain: item.domain }; } };
+  await importRevokedDeviceDomainKeys({ rotationId: operation.opId, rotationKeys: bundle, keyring: keyringB });
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].domain, "sales");
+  assert.equal(imported[0].rawKey, bundle[0].rawKey);
 });

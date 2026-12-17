@@ -140,17 +140,22 @@ export class DomainKeyring {
     return Object.freeze({ domain, keyId, rawKey: raw });
   }
 
-  async importKey({ domain, keyId, rawKey, makeCurrent = true }) {
+  async importKey({ domain, keyId, rawKey, makeCurrent = true, rotationId }) {
     validateDomain(domain);
     if (typeof keyId !== "string" || !/^v[1-9][0-9]*$/.test(keyId) || decode(rawKey).length !== 32) {
       throw new TypeError("Invalid imported domain key");
     }
+    if (rotationId !== undefined && (typeof rotationId !== "string" || !rotationId.trim())) throw new TypeError("rotationId must be a non-empty string");
     return this.#mutate((state) => {
       state.domains[domain] ??= { currentKeyId: keyId, keys: {} };
-      const existing = state.domains[domain].keys[keyId];
+      const item = state.domains[domain];
+      item.rotationEvents ??= [];
+      const existing = item.keys[keyId];
       if (existing && existing !== rawKey) throw new Error("Domain key ID collision");
-      state.domains[domain].keys[keyId] = rawKey;
-      if (makeCurrent) state.domains[domain].currentKeyId = keyId;
+      if (rotationId && item.rotationEvents.includes(rotationId)) return { domain, keyId, imported: false };
+      item.keys[keyId] = rawKey;
+      if (makeCurrent) item.currentKeyId = keyId;
+      if (rotationId) item.rotationEvents.push(rotationId);
       return { domain, keyId, imported: !existing };
     });
   }

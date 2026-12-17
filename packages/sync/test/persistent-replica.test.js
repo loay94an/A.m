@@ -50,6 +50,7 @@ test("invalid or colliding batches are rejected before journal append", async ()
   const invalid = { ...operation("o2", 2), payload: { productId: "coffee", quantityDelta: 0 } };
   await assert.rejects(replica.applyBatch([invalid]));
   assert.equal(journal.operations.size, 1);
+  assert.equal(processed, 1);
 });
 
 test("restore rehydrates the in-memory replica from the durable journal", async () => {
@@ -74,7 +75,8 @@ test("persistent replica refuses unsigned or unverified revocation operations", 
   };
   await assert.rejects(replica.applyBatch([revocation]), /Unverified/);
   assert.equal(journal.operations.size, 0);
-  const verifiedReplica = new PersistentReplica({ journal, verifyOperation: async () => true });
+  let processed = 0;
+  const verifiedReplica = new PersistentReplica({ journal, verifyOperation: async () => true, processOperation: async () => { processed++; } });
   const result = await verifiedReplica.applyBatch([revocation]);
   assert.equal(result.inserted, 1);
   assert.equal(journal.operations.size, 1);
