@@ -130,23 +130,33 @@ def handle(url):
     folder = IMG / stem
     folder.mkdir(parents=True,exist_ok=True)
     saved, image_errors = [], []
-    for n,(image_url,meta) in enumerate(candidates,1):
+    def fetch_and_validate(item):
+        n, (image_url, meta) = item
         try:
-            ir, ie = get(image_url, timeout=25)
+            ir, ie = get(image_url, timeout=18)
             if not ir:
-                image_errors.append(ie); continue
-            if not ir.headers.get("content-type","").lower().startswith("image/") or len(ir.content)<2500:
-                continue
-            ext = { "image/jpeg":".jpg", "image/png":".png", "image/webp":".webp", "image/gif":".gif" }.get(ir.headers.get("content-type","").split(";")[0].lower(), Path(urlparse(image_url).path).suffix or ".img")
+                return None, ie
+            mime = ir.headers.get("content-type","").split(";")[0].lower()
+            if not mime.startswith("image/") or len(ir.content) < 2500:
+                return None, None
+            ext = { "image/jpeg":".jpg", "image/png":".png", "image/webp":".webp", "image/gif":".gif" }.get(mime, Path(urlparse(image_url).path).suffix or ".img")
             dest = folder / f"{n:03d}{ext}"
             dest.write_bytes(ir.content)
             with Image.open(dest) as check:
                 if check.width < 220 or check.height < 160:
-                    dest.unlink(missing_ok=True); continue
+                    dest.unlink(missing_ok=True)
+                    return None, None
                 check.verify()
-            saved.append(dest)
+            return dest, None
         except Exception as e:
-            image_errors.append(type(e).__name__)
+            return None, type(e).__name__
+    # Fetch images concurrently; preserve article order through numbered filenames.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as image_pool:
+        for dest, error in image_pool.map(fetch_and_validate, enumerate(candidates, 1)):
+            if dest:
+                saved.append(dest)
+            elif error:
+                image_errors.append(error)
     if len(saved) < 2:
         for f in saved: f.unlink(missing_ok=True)
         return {"url":url,"title":title,"status":"skip","reason":f"only_{len(saved)}_verified_images","image_errors":image_errors[:5]}
