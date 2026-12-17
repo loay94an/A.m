@@ -6,6 +6,12 @@ on:
     paths:
       - .github/workflows/test-child-model-download.yml
       - marlene-mukai-moldes/scripts/test_child_model_download.py
+  pull_request:
+    branches:
+      - marlene-mukai-archive
+    paths:
+      - .github/workflows/test-child-model-download.yml
+      - marlene-mukai-moldes/scripts/test_child_model_download.py
   workflow_dispatch:
 permissions:
   contents: read
