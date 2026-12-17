@@ -15,7 +15,7 @@ importer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(importer)
 
 
-class OfflineImportTest(unittest.TestCase):
+class OfflineImportTest(unittest.TestCase):  # offline importer regression coverage
     def test_local_asset_resolves_only_inside_input_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
