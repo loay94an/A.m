@@ -216,6 +216,8 @@ def main() -> int:
 
     posts = discover_posts(session, args.max_posts or None)
     print(f"[INFO] Found {len(posts)} candidate post(s) in {FREE_ARCHIVE}")
+    if not posts:
+        raise RuntimeError("No public posts were retrieved. The site may be blocking this runner (for example HTTP 403); refusing to create an empty archive.")
     catalog: list[dict] = []
     for index, url in enumerate(posts, 1):
         response = request(session, url)
