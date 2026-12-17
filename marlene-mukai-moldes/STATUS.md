@@ -24,11 +24,5 @@
 ## Important
 - Code changes are committed, but real-site media collection remains unverified until the browser capture ZIP is produced and inspected.
 
-<!-- Previous pending steps superseded by the list above.
-1. Run the browser bookmarklet on a public page from the source website.
-2. Upload `marlene-mukai-captura-browser.zip` to this conversation.
-3. Run the offline importer, inspect all files/categories, verify the ZIP, and then report actual pattern counts.
-4. Generate reference PDFs only where no original PDF exists; do not claim 1:1 scale without measurement verification.
--->
 
 Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restrictions.
