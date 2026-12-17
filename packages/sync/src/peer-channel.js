@@ -15,6 +15,8 @@ export class PeerChannel {
   #channel;
   #replica;
   #deviceId;
+  #cipher;
+  #receiveQueue = Promise.resolve();
   #maxFrameChars;
   #pendingAcks = new Map();
   #incoming = new Map();
@@ -23,13 +25,18 @@ export class PeerChannel {
   constructor({ channel, replica, deviceId, cipher, maxFrameChars = 12_000 }) {
     if (!channel || typeof channel.send !== "function") throw new TypeError("A data channel is required");
     if (!replica || typeof replica.applyBatch !== "function") throw new TypeError("A replica is required");
-    if (typeof deviceId !== "string" || !deviceId.trim()) throw new TypeError("deviceId is required");\n    if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("An authenticated session cipher is required");
+    if (typeof deviceId !== "string" || !deviceId.trim()) throw new TypeError("deviceId is required");
+    if (!cipher || typeof cipher.encrypt !== "function" || typeof cipher.decrypt !== "function") throw new TypeError("An authenticated session cipher is required");
     if (!Number.isSafeInteger(maxFrameChars) || maxFrameChars < 256) throw new TypeError("maxFrameChars must be at least 256");
     this.#channel = channel;
     this.#replica = replica;
     this.#deviceId = deviceId;
+    this.#cipher = cipher;
     this.#maxFrameChars = maxFrameChars;
-    listen(channel, "message", (event) => {\n      const raw = typeof event.data === "string" ? event.data : String(event.data);\n      this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));\n    });
+    listen(channel, "message", (event) => {
+      const raw = typeof event.data === "string" ? event.data : String(event.data);
+      this.#receiveQueue = this.#receiveQueue.then(() => this.#onMessage(raw)).catch((error) => this.close(error));
+    });
     listen(channel, "close", () => this.close(new Error("Peer channel closed")));
     listen(channel, "error", () => this.close(new Error("Peer channel error")));
   }
@@ -87,9 +94,10 @@ export class PeerChannel {
     this.#channel.send(serialized);
   }
 
-  #onMessage(raw) {
+  async #onMessage(raw) {
+    const plaintext = await this.#cipher.decrypt(raw);
     let message;
-    try { message = JSON.parse(raw); } catch { return; }
+    try { message = JSON.parse(plaintext); } catch { throw new Error("Invalid decrypted protocol message"); }
     if (!message || message.protocol !== PROTOCOL || typeof message.type !== "string") return;
     if (message.type === "hello") {
       if (typeof message.deviceId !== "string" || !message.deviceId) return;
