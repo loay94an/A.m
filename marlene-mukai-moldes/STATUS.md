@@ -35,3 +35,13 @@
 
 
 Do not bypass login, subscription, CAPTCHA, anti-bot controls, or HTTP 403 restrictions.
+
+
+## Recovery expansion — 2026-12-17
+- Improved index recovery to retain article URLs found in rendered cards, enqueue them for full-page capture, and avoid treating an index-only record as proof that article collection succeeded.
+- Added same-origin browser-navigation fallback: if scripted fetch fails, the collector tries loading the public page in a hidden iframe and reads its DOM only when the browser exposes it normally. Browser challenges/CAPTCHA are detected and recorded, not bypassed.
+- Added the public archive seed `/?p=cal` and `/tag/molde-gratuito/` to discover additional public pages.
+- Discovered a second official public domain, `https://marlenemukai.com.br/`, whose archive `/?p=cal` lists free pattern posts. One inspected example, “Vestido chemise evasê recorte princesa com manga”, exposes a presentation image, multiple separate pattern-page images, and a size chart, with the described size range 34–62. This confirms that full-article image capture is materially more complete than cover-only collection.
+- Keep ZIPs from the two domains separate during initial collection; deduplicate only after preserving each source URL/domain.
+- Commits: `f726bf9594ddc96de86b11a98b6f1003025d09d9` (index crawling + iframe fallback), `5df33d3f22622714849b7adf141947054db78042` (archive seeds), and the README update in the current branch.
+- These changes are committed but still require a fresh CI run and real browser collection. No downloaded site ZIP or verified full-model count exists yet.
